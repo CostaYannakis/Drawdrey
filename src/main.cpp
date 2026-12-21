@@ -11,14 +11,14 @@
 
 namespace ui {
 using std::to_wstring;
-enum class Tool { Brush, Erase, Fill, Pick, Shapes, Hand };
+enum class Tool { Brush, Erase, Fill, Pick, Shapes, Hand, Smudge };
 enum class Panel { None, File, New, Brushes, Color, Shapes, Layer, Help, Layers, Zoom, Settings };
 enum class Cmd {
     None, Block, File, New, Open, Save, SaveAs, Export, Undo, Redo, Focus, Help, Tool,
     Brushes, Brush, Size, Opacity, Color, Swatch, SV, Hue, Shape, Shapes, Pressure,
     Add, Layer, More, Visibility, Paper, Scroll, LayerOpacity, Duplicate, Up, Down, Merge, Delete, Clear,
     ZoomOut, ZoomIn, Fit, Actual, NewSize, Close, Smooth, Mirror, Touch, Layers, Zoom, Settings,
-    BrushGroup, Texture, Update
+    BrushGroup, Texture, Update, Recent, AlphaLock, SwapSide, Hold, SideSize, SideOpacity
 };
 struct Hit {
     Cmd id=Cmd::None;
@@ -33,14 +33,15 @@ constexpr const wchar_t* brushName[]={L"Studio pen",L"Pencil",L"Marker",L"Airbru
     L"Watercolour",L"Spray",L"Halftone",L"Crosshatch",L"Chisel pen"};
 static_assert(_countof(brushName)==brushCount);
 constexpr const wchar_t* shapeName[]={L"Line",L"Ellipse",L"Rectangle"};
-constexpr const wchar_t* toolName[]={L"Brush",L"Eraser",L"Fill",L"Picker",L"Shapes",L"Pan"};
+constexpr const wchar_t* toolName[]={L"Brush",L"Eraser",L"Fill",L"Picker",L"Shapes",L"Pan",L"Smudge"};
 constexpr const wchar_t* sizes[]={L"Fit window",L"Landscape",L"Portrait",L"Square",L"Full HD",L"4K UHD"};
 constexpr int dimensions[][2]={{0,0},{1600,1200},{1200,1600},{2400,2400},{1920,1080},{3840,2160}};
-constexpr Icon tools[]={Icon::Pen,Icon::Eraser,Icon::Fill,Icon::Pick,Icon::Shapes,Icon::Hand};
+constexpr Icon tools[]={Icon::Pen,Icon::Eraser,Icon::Fill,Icon::Pick,Icon::Shapes,Icon::Hand,Icon::Smudge};
 struct App : Graphics {
     HWND hwnd=nullptr;
     ComPtr<ID2D1HwndRenderTarget> window;
-    ComPtr<ID2D1Bitmap> bitmap, checker;
+    ComPtr<ID2D1Bitmap> bitmap, checker, wheel, disc;
+    float discHue=-1;
     std::array<ComPtr<ID2D1Bitmap>,brushCount> samples;
     std::array<U,brushCount> sampleColor{};
     std::array<ComPtr<ID2D1Bitmap>,maxLayers> thumbs;
@@ -52,39 +53,60 @@ struct App : Graphics {
     uint64_t saved=1;
     wstring path,name=L"Untitled",notice;
     ULONGLONG noticeUntil=0,lastEdit=0;
-    float dpi=1,W=1280,H=820,fit=1,zoom=1,panX=0,panY=0;
+    float dpi=1,W=1280,H=820,fit=1,zoom=1,panX=0,panY=0,rotation=0;
     R work{},paper{},layerCard{},menu{},svBox{},hueBox{};
     float magnification() const { return fit*zoom; }
     int first=0,rows=1;
     float toolX=0;
     ULONGLONG hoverSince=0;
     bool tooltip=false;
+    bool rightSide=false,holdGestures=true;
     bool focus=false,mirror=false,pressure=true,smooth=true,touchDraw=false;
     bool dialog=false,tracking=false,testing=false;
     Tool tool=Tool::Brush,previous=Tool::Brush;
     int brush=0,shape=0,opacity=100,eraserOpacity=100;
     float brushSize[brushCount]={12,7,36,96,30,42,38,32,54,42,96,116,74,60,38};
-    float eraserSize=48;
+    float eraserSize=48,smudgeSize=84;
+    int smudgeOpacity=74,eraserTip=0,smudgeTip=int(Brush::Air);
+    Grain eraserGrain=Grain::None,smudgeGrain=Grain::None;
+    vector<U> recent;
+    U pickStart=0;
     int groupIndex=0;
     Grain grain=Grain::None;
     U chosen=palette[0];
     float hue=.69f,saturation=.34f,value=.26f;
     Panel panel=Panel::None;
     vector<Hit> hits;
+    size_t baseHits=0;
     Hit hot,drag;
     float pointerX=-1,pointerY=-1;
-    enum Mode { Idle, Stroke, Shaping, Panning, Slider, Click, Picking } mode=Idle;
+    enum Mode { Idle, Stroke, Shaping, Panning, Slider, Click, Picking, Dropping, Filling, Snapped } mode=Idle;
     bool space=false,penNear=false,penDown=false,hoverCanvas=false;
     bool reverse=false;
     int pointer=-1,mouseButton=0,layerStart=0;
     std::map<U,P> contacts;
-    Point start,last,raw;
+    ULONGLONG touchStart=0,stillSince=0;
+    int fingers=0;
+    bool canTap=false;
+    float initialZoom=1,initialX=0,initialY=0,initialRotation=0,twist=0;
+    std::map<U,P> touchOrigins;
+    Point start,last,raw,anchor,snapA,snapB,snapEnd;
+    vector<Point> strokePath;
+    Shape snapped=Shape::Line;
     Style activeStyle;
     float originX=0,originY=0;
     ULONGLONG penTime=0,lastFrame=0;
     bool modified() const { return saved!=doc.state; }
-    float& diameter() { return tool==Tool::Erase?eraserSize:brushSize[brush]; }
-    int& strength() { return tool==Tool::Erase?eraserOpacity:opacity; }
+    float& diameter() { return tool==Tool::Erase?eraserSize:tool==Tool::Smudge?smudgeSize:brushSize[brush]; }
+    int& strength() { return tool==Tool::Erase?eraserOpacity:tool==Tool::Smudge?smudgeOpacity:opacity; }
+    int& tip() { return tool==Tool::Erase?eraserTip:tool==Tool::Smudge?smudgeTip:brush; }
+    Grain& texture() { return tool==Tool::Erase?eraserGrain:tool==Tool::Smudge?smudgeGrain:grain; }
+    bool usesTip() const { return tool==Tool::Brush || tool==Tool::Erase || tool==Tool::Smudge; }
+    void remember(U c) {
+        recent.erase(std::remove(recent.begin(),recent.end(),c),recent.end());
+        recent.insert(recent.begin(),c);
+        if(recent.size()>6)recent.pop_back();
+    }
     void repaint() { if(hwnd) InvalidateRect(hwnd,nullptr,FALSE); }
     void toast(wstring message) {
         notice=std::move(message); noticeUntil=GetTickCount64()+2300; repaint();
@@ -113,10 +135,10 @@ struct App : Graphics {
         tool=t;
     }
     void colorMode() {
-        if (tool==Tool::Erase || tool==Tool::Hand || tool==Tool::Pick) setTool(Tool::Brush);
+        if (tool==Tool::Erase || tool==Tool::Smudge || tool==Tool::Hand || tool==Tool::Pick) setTool(Tool::Brush);
     }
     void discardGraphics() {
-        attach(nullptr); window.Reset(); bitmap.Reset();checker.Reset();
+        attach(nullptr); window.Reset(); bitmap.Reset();checker.Reset();wheel.Reset();disc.Reset();
         for (auto& s:samples) s.Reset();
         for (auto& t:thumbs) t.Reset();
         thumbState=0;
@@ -135,7 +157,7 @@ struct App : Graphics {
         replace(Picture::blank(w,h));
     }
     void layout() {
-        toolX=std::floor(W*.5f)-206;
+        toolX=W-236;
         rows=clamp(int((H-216)/56),1,maxLayers);
         int show=min(rows,int(doc.layers.size()));
         first=clamp(first,0,max(0,int(doc.layers.size())-rows));
@@ -143,20 +165,32 @@ struct App : Graphics {
         work=viewport(focus);
         fit=min(width(work)/doc.w,height(work)/doc.h);
         float w=doc.w*magnification(),h=doc.h*magnification();
-        panX=clamp(panX,-(w+width(work))*.5f+min(60.f,w*.5f), (w+width(work))*.5f-min(60.f,w*.5f));
-        panY=clamp(panY,-(h+height(work))*.5f+min(60.f,h*.5f), (h+height(work))*.5f-min(60.f,h*.5f));
+        float c=std::abs(std::cos(rotation)),s=std::abs(std::sin(rotation));
+        float limitX=(w*c+h*s+width(work))*.5f-min(60.f,w*.5f);
+        float limitY=(h*c+w*s+height(work))*.5f-min(60.f,h*.5f);
+        panX=clamp(panX,-limitX,limitX);
+        panY=clamp(panY,-limitY,limitY);
         paper=rect(mx(work)-w*.5f+panX,my(work)-h*.5f+panY,w,h);
     }
-    void view(float z,float x,float y) {
+    void view(float z,float x,float y,float turn=0) {
         float old=zoom;
         zoom=clamp(z,.18f,max(16.f,8.f/fit));
-        panX=x-mx(work)-(x-mx(work)-panX)*(zoom/old);
-        panY=y-my(work)-(y-my(work)-panY)*(zoom/old);
+        float dx=x-mx(work)-panX,dy=y-my(work)-panY;
+        float c=std::cos(turn),s=std::sin(turn);
+        rotation=std::remainder(rotation+turn,2*pi);
+        panX=x-mx(work)-(c*dx-s*dy)*(zoom/old);
+        panY=y-my(work)-(s*dx+c*dy)*(zoom/old);
         layout(); repaint();
     }
-    void center() { zoom=1; panX=panY=0; layout(); repaint(); }
+    void center() { zoom=1; rotation=panX=panY=0; layout(); repaint(); }
     Point local(float x,float y,float p=1) const {
-        return {(x-paper.left)/magnification(),(y-paper.top)/magnification(),p};
+        if(!rotation)return {(x-paper.left)/magnification(),(y-paper.top)/magnification(),p};
+        float dx=x-mx(paper),dy=y-my(paper),c=std::cos(rotation),s=std::sin(rotation);
+        return {doc.w*.5f+(c*dx+s*dy)/magnification(),doc.h*.5f+(c*dy-s*dx)/magnification(),p};
+    }
+    bool onPaper(float x,float y) const {
+        auto q=local(x,y);
+        return q.x>=0 && q.y>=0 && q.x<doc.w && q.y<doc.h;
     }
     void reveal() {
         int i=int(doc.layers.size())-1-doc.active;
@@ -185,6 +219,12 @@ struct App : Graphics {
     void pane(R r,float rad=9) { card(r,rad); hit(Cmd::Block,r); }
     void drawPicture();
     void header();
+    void sidebar();
+    void colourWheel();
+    void feedback();
+    void holdStroke();
+    void drawSnap(Point end);
+    void drop(float x,float y);
     void hint();
     void layers();
     void popup();
@@ -193,6 +233,7 @@ struct App : Graphics {
     void sample(R r,int type,U tint);
     void thumbnail(R r,int index);
     void slider(float x,float y,float w,Cmd id,const wstring& label,const wstring& number,float t);
+    void preferences(bool write,const wstring& file);
     void action(Hit h);
     void adjust(float x,float y);
     void down(float x,float y,float pressureValue,bool eraser=false,int button=1);
@@ -212,7 +253,9 @@ struct App : Graphics {
     void renderTest(const wstring&,int,int);
     void runTests(const wstring&);
 };
+#include "controls.h"
 #include "studio.h"
+#include "gestures.h"
 #include "input.h"
 #include "window.h"
 #include "../tests/smoke.h"

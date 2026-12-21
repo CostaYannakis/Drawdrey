@@ -29,6 +29,16 @@ inline U over(U src, U dst) {
     int a = src >> 24;
     return a == 255 ? src : a == 0 ? dst : src + scale(dst, 255 - a);
 }
+// Interpolate premultiplied colour and coverage together to avoid dark fringes.
+inline U blend(U a,U b,int amount) {
+    auto mix=[&](int shift) {
+        return ((((a>>shift)&255)*(255-amount)+((b>>shift)&255)*amount+127)/255)<<shift;
+    };
+    return mix(24)|mix(16)|mix(8)|mix(0);
+}
+inline U tint(U base,U color,int amount) {
+    return blend(base,scale(0xff000000u|color,base>>24),amount);
+}
 struct Point {
     float x = 0, y = 0, p = 1;
     Point mix(Point b, float t) const { return {x+(b.x-x)*t, y+(b.y-y)*t, p+(b.p-p)*t}; }
@@ -59,7 +69,7 @@ struct Layer {
     vector<U> pixels;
     int id = 1;
     int opacity = 255;
-    bool visible = true;
+    bool visible = true, alphaLock = false;
 };
 struct Tile {
     Box box;
@@ -153,6 +163,7 @@ class Document : public Picture {
         } else if (e.type==Edit::Swap) {
             std::swap(layers[k],layers[e.other]); active=back?k:e.other;
         } else if (e.type==Edit::Properties) {
+            std::swap(layers[k].alphaLock,e.layer.alphaLock);
             std::swap(layers[k].visible,e.layer.visible); std::swap(layers[k].opacity,e.layer.opacity);
         } else if (e.type==Edit::Paper) white=!white;
         std::swap(e.state,state);
@@ -271,10 +282,12 @@ public:
         Edit e; e.type=Edit::Swap; e.index=active; e.other=k;
         std::swap(current(),layers[k]); active=k; push(std::move(e)); dirty=all();
     }
-    void properties(int i, bool visible, int opacity) {
+    void properties(int i, bool visible, int opacity, bool toggleLock=false) {
         auto& l=layers[i];
-        if (l.visible==visible && l.opacity==opacity) return;
+        if (!toggleLock && l.visible==visible && l.opacity==opacity) return;
         Edit e; e.type=Edit::Properties; e.index=i;
+        e.layer.alphaLock=l.alphaLock;
+        if(toggleLock) l.alphaLock=!l.alphaLock;
         e.layer.visible=l.visible; e.layer.opacity=l.opacity;
         l.visible=visible; l.opacity=opacity;
         push(std::move(e)); dirty=all();
@@ -328,9 +341,59 @@ public:
         layers.erase(layers.begin()+active+1);
         push(std::move(pending)); editing=false; dirty=all();
     }
+    // Pull pigment along the stroke. Scan against the direction of travel so
+    // every dab reads the previous pixels without copying the entire footprint.
+    void smudge(Point a,Point b,Style s) {
+        if(!editing)return;
+        auto& layer=current();
+        float dx=b.x-a.x,dy=b.y-a.y,d=std::hypot(dx,dy);
+        if(d<.5f)return;
+        float spacing=max(1.f,s.size*.085f*min(a.p,b.p));
+        int steps=max(1,ir(d/spacing));
+        int ox=ir(dx/steps),oy=ir(dy/steps);
+        for(int k=1;k<=steps;k++) {
+            Point p=a.mix(b,float(k)/steps);
+            float r=max(1.f,s.size*p.p*.5f);
+            Box q{max(0,int(p.x-r)),max(0,int(p.y-r)),min(w,int(p.x+r)+1),min(h,int(p.y+r)+1)};
+            if(q.empty())continue;
+            dirty.add(q);
+            for(int j=q.t;j<q.b;j++) {
+                int y=oy>0?q.b-1-(j-q.t):j;
+                int sy=y-oy;
+                if(sy<0 || sy>=h)continue;
+                float v=y+.5f-p.y;
+                for(int i=q.l;i<q.r;i++) {
+                    int x=ox>0?q.r-1-(i-q.l):i,sx=x-ox;
+                    if(sx<0 || sx>=w)continue;
+                    U& dst=layer.pixels[y*w+x];
+                    U src=layer.pixels[sy*w+sx];
+                    if(src==dst || (layer.alphaLock && (!dst || !src)))continue;
+                    float u=x+.5f-p.x,d2=u*u+v*v;
+                    if(s.brush==Brush::Chisel)d2+=5.f*(u+v)*(u+v);
+                    float f=1-d2/(r*r);
+                    if(f<=0)continue;
+                    float coverage=f*(2-f);
+                    if(s.brush==Brush::Air)coverage=f*f;
+                    else if(s.brush>=Brush::Charcoal)coverage*=pigment(s.brush,x,y,std::sqrt(d2),r);
+                    else if(s.brush==Brush::Pencil || s.brush==Brush::Paint)coverage*=.3f+.7f*texture(x,y);
+                    else if(s.brush==Brush::Marker)coverage=std::sqrt(f);
+                    if(s.grain!=Grain::None)coverage*=tooth(x,y,s.grain);
+                    int amount=ir(s.alpha*p.p*coverage);
+                    if(!amount)continue;
+                    if(layer.alphaLock) {
+                        U sa=src>>24,da=dst>>24;
+                        auto adjust=[&](int shift){return ((((src>>shift)&255)*da+sa/2)/sa)<<shift;};
+                        src=(da<<24)|adjust(16)|adjust(8)|adjust(0);
+                    }
+                    U next=blend(dst,src,amount);
+                    if(next!=dst) { capture(x/tile,y/tile);dst=next; }
+                }
+            }
+        }
+    }
     // One mask per stroke keeps translucent ink even through overlapping input samples.
     void segment(Point a, Point b, Style s) {
-        if (!editing) return;
+        if (!editing || (current().alphaLock && s.erase)) return;
         float r0=max(.5f,s.size*.5f*a.p), r1=max(.5f,s.size*.5f*b.p);
         float dx=b.x-a.x, dy=b.y-a.y, rr=max(r0,r1)+.8f;
         if (min(std::abs(dx),std::abs(dy))>max(48.f,rr*2)) {
@@ -371,11 +434,13 @@ public:
                 int alpha=ir(s.alpha*coverage);
                 if (alpha<=0) continue;
                 int k=(y/tile)*cols+x/tile, i=y*w+x;
+                if (current().alphaLock && !px[i]) continue;
                 if (tileMap[k]<0) capture(x/tile,y/tile);
                 if (mask[i]>=alpha) continue;
                 mask[i]=uint8_t(alpha);
                 U base=pending.patches[tileMap[k]].original[(y%tile)*tile+x%tile];
-                px[i]=s.erase ? scale(base,255-alpha) : over(scale(0xff000000u|s.color,alpha),base);
+                px[i]=current().alphaLock ? tint(base,s.color,alpha) :
+                      s.erase ? scale(base,255-alpha) : over(scale(0xff000000u|s.color,alpha),base);
             }
         }
     }
@@ -418,7 +483,7 @@ public:
             bool up=false,down=false;
             while (i<row+w && accepts(i)) {
                 seen[i]=1;
-                U& c=current().pixels[i]; U next=over(ink,c);
+                U& c=current().pixels[i]; U next=current().alphaLock?tint(c,s.color,s.alpha):over(ink,c);
                 if (c!=next) { capture((i-row)/tile,(row/w)/tile); c=next; }
                 bool u=row>0 && accepts(i-w), d=row+w<w*h && accepts(i+w);
                 if (u && !up) stack.push_back(i-w);

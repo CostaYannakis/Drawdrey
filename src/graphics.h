@@ -27,7 +27,7 @@ inline U hsv(float h,float s,float v) {
     return channel(5)<<16|channel(3)<<8|channel(1);
 }
 enum class Icon {
-    Pen, Eraser, Fill, Pick, Shapes, Hand, Undo, Redo, Save, Export, NewFile, Open, Focus,
+    Pen, Smudge, Eraser, Fill, Pick, Shapes, Hand, Undo, Redo, Save, Export, NewFile, Open, Focus,
     Close, Back, Chevron, Layers, Plus, Minus, Fit, Eye, Hidden, Dots, Up, Down, Copy, Delete,
     Merge, Help, Check, Line, Oval, Rect, Trash, Size, Opacity, Clear, Arrow, Empty
 };
@@ -130,6 +130,10 @@ struct Graphics {
         case Icon::Pen:
             path({{10,12},C,{13,8},{19,1},{21,3},C,{23,5},{16,11},{12,14}},true);
             path({{11.9f,14},C,{13,21},{5,21},{2,20},C,{6,18},{3,11},{10,12}},true,true); break;
+        case Icon::Smudge:
+            path({{4,16},{11,4},C,{13,1},{16,3},{15,5},{12,10},{14,9},{16,10},{18,11},{20,13},
+                  C,{21,15},{16,21},{13,21},{8,21},C,{4,21},{2,19},{2,18},{2,14},C,{2,12},{5,12},{5,14}},true);
+            l(14,10,12,13);l(17,11,15,14);break;
         case Icon::Eraser:
             path({{3,13},{13,3},C,{14,2},{15,2},{16,3},{21,8},C,{22,9},{22,10},{21,11},
                 {12,20},{7,20},{3,16},C,{2,15},{2,14},{3,13}},true);

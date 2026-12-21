@@ -28,13 +28,13 @@ inline bool endsWith(const wstring& path,const wchar_t* suffix) {
 inline bool exists(const wstring& path) {
     return !path.empty() && GetFileAttributesW(path.c_str())!=INVALID_FILE_ATTRIBUTES;
 }
-inline wstring recoveryPath() {
+inline wstring dataPath(const wchar_t* file) {
     PWSTR path=nullptr;
     if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,KF_FLAG_CREATE,nullptr,&path))) return {};
     wstring dir=wstring(path)+L"\\Drawdrey";
     CoTaskMemFree(path);
     if (!CreateDirectoryW(dir.c_str(),nullptr) && GetLastError()!=ERROR_ALREADY_EXISTS) return {};
-    return dir+L"\\Recovery.drawdrey";
+    return dir+L"\\"+file;
 }
 struct File {
     HANDLE h=INVALID_HANDLE_VALUE;
@@ -107,10 +107,11 @@ inline void unpack(const vector<U>& words,vector<U>& result) {
 }
 inline void save(const Picture& d, const wstring& path) {
     replace(path,[&](File& f) {
-        f.write("DRAWDREY",8); f.put(2);
+        bool locked=std::any_of(d.layers.begin(),d.layers.end(),[](const Layer& l){return l.alphaLock;});
+        f.write("DRAWDREY",8); f.put(locked?3:2);
         f.put(d.w); f.put(d.h); f.put(U(d.layers.size())); f.put(d.active); f.put(d.white);
         for (auto& l:d.layers) {
-            f.put(l.id); f.put(l.visible); f.put(l.opacity); f.put(checksum(l));
+            f.put(l.id); f.put(U(l.visible)|(U(l.alphaLock)<<1)); f.put(l.opacity); f.put(checksum(l));
             auto packed=pack(l.pixels);
             f.put(U(packed.size()));
             const auto& payload=packed.empty()?l.pixels:packed;
@@ -123,7 +124,7 @@ inline Picture load(const wstring& path) {
     check(f.h!=INVALID_HANDLE_VALUE);
     char magic[8]; f.read(magic,8);
     U version=f.get();
-    check(!memcmp(magic,"DRAWDREY",8) && (version==1 || version==2));
+    check(!memcmp(magic,"DRAWDREY",8) && version>=1 && version<=3);
     U w=f.get(),h=f.get(),n=f.get(),active=f.get(),paper=f.get();
     check(Picture::valid(w,h,n) && active<n && paper<=1);
     LARGE_INTEGER size;
@@ -132,9 +133,9 @@ inline Picture load(const wstring& path) {
     Picture p; p.w=w; p.h=h; p.active=active; p.white=paper!=0;
     p.layers.resize(n);
     for (auto& l:p.layers) {
-        U id=f.get(), visible=f.get(), opacity=f.get(), hash=f.get();
-        check(id>0 && id<1000000 && visible<=1 && opacity<=255);
-        l.id=id; p.nextId=max(p.nextId,l.id+1); l.visible=visible!=0; l.opacity=opacity;
+        U id=f.get(), flags=f.get(), opacity=f.get(), hash=f.get();
+        check(id>0 && id<1000000 && flags<=(version==3?3u:1u) && opacity<=255);
+        l.id=id; p.nextId=max(p.nextId,l.id+1); l.visible=(flags&1)!=0; l.alphaLock=(flags&2)!=0; l.opacity=opacity;
         l.pixels.resize(p.count());
         U nwords=version==1?0:f.get();
         check(nwords<p.count());

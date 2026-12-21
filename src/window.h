@@ -66,7 +66,7 @@ LRESULT App::message(UINT msg,WPARAM w,LPARAM l) {
     case WM_KEYUP:if (w==VK_SPACE)space=false;return 0;
     case WM_KILLFOCUS:
         space=false;penNear=false;contacts.clear();
-        if(mode!=Idle)up(pointerX,pointerY,mode==Click);
+        if(mode!=Idle)up(pointerX,pointerY,mode==Click || mode==Dropping || mode==Filling);
         return 0;
     case WM_MOUSEWHEEL:{
         if (mode!=Idle || dialog)return 0;
@@ -96,7 +96,7 @@ LRESULT App::message(UINT msg,WPARAM w,LPARAM l) {
             up(x,y); if(GetCapture()==hwnd)ReleaseCapture();
         }
         return 0;
-    case WM_CAPTURECHANGED:if(mouseButton)up(pointerX,pointerY,mode==Click);return 0;
+    case WM_CAPTURECHANGED:if(mouseButton)up(pointerX,pointerY,mode==Click || mode==Dropping || mode==Filling);return 0;
     case 0x02CC: // WM_TABLET_QUERYSYSTEMGESTURESTATUS: turn off press-and-hold and flicks.
         return 0x00000001|0x00000008|0x00000010|0x00010000;
     case WM_POINTERLEAVE:{
@@ -109,7 +109,7 @@ LRESULT App::message(UINT msg,WPARAM w,LPARAM l) {
     case WM_POINTERCAPTURECHANGED:{
         U id=GET_POINTERID_WPARAM(w);
         if(contacts.count(id))touch(msg,id,pointerX,pointerY);
-        else if (pointer==int(id)) up(pointerX,pointerY,mode==Click);
+        else if (pointer==int(id)) up(pointerX,pointerY,mode==Click || mode==Dropping || mode==Filling);
         return 0;}
     case WM_POINTERENTER:case WM_POINTERDOWN:case WM_POINTERUPDATE:case WM_POINTERUP:{
         U id=GET_POINTERID_WPARAM(w);
@@ -141,7 +141,7 @@ LRESULT App::message(UINT msg,WPARAM w,LPARAM l) {
                 }
             } else move(p.x,p.y,pressureFactor(tip));
             // A busy pen queue can otherwise postpone WM_PAINT until the pen stops.
-            if((mode==Stroke || mode==Shaping) && GetTickCount64()-lastFrame>=8)UpdateWindow(hwnd);
+            if((mode==Stroke || mode==Shaping || mode==Snapped) && GetTickCount64()-lastFrame>=8)UpdateWindow(hwnd);
         } else if(msg==WM_POINTERUP && pointer==int(id))
             up(p.x,p.y,(info.pointerFlags&POINTER_FLAG_CANCELED)!=0);
         return 0;}
@@ -152,7 +152,7 @@ LRESULT App::message(UINT msg,WPARAM w,LPARAM l) {
         return 0;}
     case WM_CLOSE:
         if(dialog)return 0;
-        if(mode!=Idle)up(pointerX,pointerY,mode==Click);
+        if(mode!=Idle)up(pointerX,pointerY,mode==Click || mode==Dropping || mode==Filling);
         if(confirm()) {recovery.clear();DestroyWindow(hwnd);}
         return 0;
     case WM_ENDSESSION:
@@ -208,12 +208,13 @@ inline int run(App& app,HINSTANCE instance,int show,const wstring& file) {
         app.dpi=uiScale(area.right,area.bottom,GetDpiForWindow(handle)/96.f);
         app.W=area.right/app.dpi;app.H=area.bottom/app.dpi;
     }
+    app.preferences(false,files::dataPath(L"Preferences.bin"));
     app.newPage();
     UpdateWindow(handle);
     app.singleton=CreateMutexW(nullptr,FALSE,L"Local\\DrawdreyRecoveryWriter1");
     bool primary=app.singleton && GetLastError()!=ERROR_ALREADY_EXISTS;
     if (primary) {
-        app.recovery.path=files::recoveryPath();
+        app.recovery.path=files::dataPath(L"Recovery.drawdrey");
         if(files::exists(app.recovery.path)) {
             int answer=MessageBoxW(handle,L"Drawdrey found a drawing from an interrupted session. Restore it now?",
                 L"Recover drawing",MB_YESNO|MB_ICONQUESTION);

@@ -46,6 +46,28 @@ void App::open(wstring file) {
                     L"Couldn't open picture",MB_ICONWARNING);
     }
 }
+void App::preferences(bool write,const wstring& file) {
+    if(file.empty())return;
+    try {
+        constexpr U version=1;
+        if(write) {
+            files::replace(file,[&](files::File& f){
+                f.put(version);
+                f.put(U(rightSide)|(U(holdGestures)<<1)|(U(touchDraw)<<2)|(U(pressure)<<3)|(U(smooth)<<4));
+            });
+        } else if(files::exists(file)) {
+            files::File f;
+            f.h=CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
+            if(f.get()!=version)return;
+            U flags=f.get();
+            if(flags>31)return;
+            rightSide=(flags&1)!=0;holdGestures=(flags&2)!=0;touchDraw=(flags&4)!=0;
+            pressure=(flags&8)!=0;smooth=(flags&16)!=0;
+        }
+    } catch(...) {
+        if(write)toast(L"Preferences apply to this window only");
+    }
+}
 void App::action(Hit h) {
     auto before=doc.state;
     auto was=panel;
@@ -72,20 +94,24 @@ void App::action(Hit h) {
     case Cmd::Undo:doc.undo();break;
     case Cmd::Redo:doc.undo(false);break;
     case Cmd::Tool:
-        if(tool==Tool::Brush && !i && was!=Panel::Brushes) panel=Panel::Brushes;
+        if(usesTip() && int(tool)==i && was!=Panel::Brushes) panel=Panel::Brushes;
         if(tool==Tool::Shapes && i==int(tool) && was!=Panel::Shapes) panel=Panel::Shapes;
         setTool(Tool(i));break;
     case Cmd::Shapes:panel=Panel::Shapes;break;
     case Cmd::Brushes:panel=Panel::Brushes;break;
     case Cmd::BrushGroup:groupIndex=i;panel=Panel::Brushes;break;
-    case Cmd::Texture:grain=Grain(i);panel=Panel::Brushes;break;
+    case Cmd::Texture:texture()=Grain(i);panel=Panel::Brushes;break;
     case Cmd::Shape:setTool(Tool::Shapes);shape=i;break;
-    case Cmd::Brush:setTool(Tool::Brush);brush=i;break;
+    case Cmd::Brush:tip()=i;break;
     case Cmd::Color:if(was!=Panel::Color)panel=Panel::Color;break;
     case Cmd::Settings:if(was!=Panel::Settings)panel=Panel::Settings;break;
     case Cmd::Layers:if(was!=Panel::Layers) {reveal();panel=Panel::Layers;}break;
     case Cmd::Zoom:if(was!=Panel::Zoom)panel=Panel::Zoom;break;
-    case Cmd::Swatch:setColor(palette[i]);colorMode();break;
+    case Cmd::Swatch:setColor(palette[i]);remember(chosen);colorMode();break;
+    case Cmd::Recent:if(i<int(recent.size())) {setColor(recent[i]);remember(chosen);colorMode();}break;
+    case Cmd::SwapSide:rightSide=!rightSide;panel=was;break;
+    case Cmd::Hold:holdGestures=!holdGestures;panel=was;break;
+    case Cmd::AlphaLock:doc.properties(doc.active,doc.current().visible,doc.current().opacity,true);panel=was;break;
     case Cmd::Layer:doc.active=i;break;
     case Cmd::Visibility:doc.properties(i,!doc.layers[i].visible,doc.layers[i].opacity);panel=Panel::Layers;break;
     case Cmd::More:doc.active=i;panel=Panel::Layer;break;
@@ -110,7 +136,9 @@ void App::action(Hit h) {
     case Cmd::Actual:view(1/(fit*dpi),mx(work),my(work));break;
     default:break;
     }
-    if(panel==Panel::Brushes && was!=Panel::Brushes)groupIndex=brush/5;
+    if(!testing && (h.id==Cmd::SwapSide || h.id==Cmd::Hold || h.id==Cmd::Touch || h.id==Cmd::Pressure || h.id==Cmd::Smooth))
+        preferences(true,files::dataPath(L"Preferences.bin"));
+    if(panel==Panel::Brushes && was!=Panel::Brushes)groupIndex=tip()/5;
     if(was==Panel::Layer && (h.id==Cmd::Up || h.id==Cmd::Down || h.id==Cmd::Duplicate ||
        h.id==Cmd::Merge || h.id==Cmd::Close || h.id==Cmd::Delete)) panel=Panel::Layers;
     if(before!=doc.state) { if(h.id!=Cmd::Visibility && h.id!=Cmd::Paper)reveal(); changed(); }
@@ -119,24 +147,31 @@ void App::action(Hit h) {
 void App::adjust(float x,float y) {
     R r=drag.box;
     float t=clamp((x-r.left-10)/(width(r)-20),0.f,1.f);
+    if(drag.id==Cmd::SideSize || drag.id==Cmd::SideOpacity)
+        t=clamp((r.bottom-y-12)/(height(r)-24),0.f,1.f);
     switch(drag.id) {
-    case Cmd::Size:diameter()=1.f+ir(199*t*t);break;
-    case Cmd::Opacity:strength()=max(1,ir(100*t));break;
+    case Cmd::SideSize:case Cmd::Size:diameter()=1.f+ir(199*t*t);break;
+    case Cmd::SideOpacity:case Cmd::Opacity:strength()=max(1,ir(100*t));break;
     case Cmd::LayerOpacity:doc.current().opacity=ir(255*t);doc.dirty=doc.all();break;
-    case Cmd::SV:
-        saturation=clamp((x-svBox.left)/width(svBox),0.f,1.f);
-        value=1-clamp((y-svBox.top)/height(svBox),0.f,1.f);
-        chosen=hsv(hue,saturation,value);colorMode();break;
+    case Cmd::SV:{
+        float r0=width(svBox)/2;
+        auto sv=discSV((x-mx(svBox))/r0,(y-my(svBox))/r0);
+        saturation=sv.x;value=sv.y;
+        chosen=hsv(hue,saturation,value);colorMode();break;}
     case Cmd::Hue:
-        hue=clamp((x-hueBox.left)/width(hueBox),0.f,1.f);
+        hue=discAngle(x-mx(hueBox),y-my(hueBox));
         chosen=hsv(hue,saturation,value);colorMode();break;
     default:break;
     }
     repaint();
 }
 void App::segment(Point p,Point q) {
-    doc.segment(p,q,activeStyle);
-    if(mirror) { p.x=doc.w-p.x;q.x=doc.w-q.x;doc.segment(p,q,activeStyle); }
+    auto stroke=[&]() {
+        if(tool==Tool::Smudge && !activeStyle.erase)doc.smudge(p,q,activeStyle);
+        else doc.segment(p,q,activeStyle);
+    };
+    stroke();
+    if(mirror) { p.x=doc.w-p.x;q.x=doc.w-q.x;stroke(); }
 }
 void App::pick(float x,float y) {
     auto p=local(x,y);
@@ -159,7 +194,12 @@ void App::down(float x,float y,float pressureValue,bool eraser,int button) {
         }
     }
     if (drag.id!=Cmd::None) {
-        if(drag.id==Cmd::Size || drag.id==Cmd::Opacity || drag.id==Cmd::LayerOpacity ||
+        if(drag.id==Cmd::SV || drag.id==Cmd::Hue) {
+            float r=std::hypot(x-mx(hueBox),y-my(hueBox));
+            if(r>width(hueBox)/2+3)return;
+            drag.id=r<=width(svBox)/2+4?Cmd::SV:Cmd::Hue;
+        }
+        if(drag.id==Cmd::SideSize || drag.id==Cmd::SideOpacity || drag.id==Cmd::Size || drag.id==Cmd::Opacity || drag.id==Cmd::LayerOpacity ||
            drag.id==Cmd::SV || drag.id==Cmd::Hue) {
             mode=Slider;layerStart=doc.current().opacity;adjust(x,y);
         } else if (drag.id!=Cmd::Block) mode=Click;
@@ -170,17 +210,18 @@ void App::down(float x,float y,float pressureValue,bool eraser,int button) {
     if (space || button==2 || (tool==Tool::Hand && !eraser && button!=3)) {
         mode=Panning;originX=panX;originY=panY;return;
     }
-    if(!inside(paper,x,y))return;
-    if((tool==Tool::Pick && !eraser) || button==3) { mode=Picking;pick(x,y);return; }
+    if(!onPaper(x,y))return;
+    if((tool==Tool::Pick && !eraser) || button==3) { mode=Picking;pickStart=chosen;pick(x,y);return; }
     if(!doc.current().visible || !doc.current().opacity) { toast(L"Show the selected layer to draw on it");return; }
-    reverse=eraser;
     bool erase=eraser || tool==Tool::Erase;
-    activeStyle={erase?Brush::Ink:Brush(brush),chosen,erase?eraserSize:diameter(),
-                 ir((erase?eraserOpacity:opacity)*2.55f),erase,erase?Grain::None:grain};
-    start=last=raw=local(x,y,pressure?pressureValue:1);
-    if(!erase && tool==Tool::Fill) {
-        doc.fill(int(start.x),int(start.y),activeStyle);changed();return;
-    }
+    if(erase && doc.current().alphaLock) {toast(L"Turn off Alpha Lock to erase on this layer");return;}
+    reverse=eraser;
+    activeStyle={Brush(erase?eraserTip:tip()),chosen,erase?eraserSize:diameter(),
+                 ir((erase?eraserOpacity:strength())*2.55f),erase,erase?eraserGrain:texture()};
+    anchor=start=last=raw=local(x,y,pressure?pressureValue:1);
+    if(!erase && tool==Tool::Fill) { mode=Filling;return; }
+    strokePath.clear();stillSince=GetTickCount64();
+    if(tool==Tool::Brush && holdGestures && !erase && !mirror)strokePath.push_back(start);
     doc.begin();
     if(!erase && tool==Tool::Shapes) mode=Shaping;
     else { mode=Stroke;segment(start,start); }
@@ -188,9 +229,14 @@ void App::down(float x,float y,float pressureValue,bool eraser,int button) {
 }
 void App::move(float x,float y,float p) {
     pointerX=x;pointerY=y;
+    if(mode==Click && drag.id==Cmd::Color && y>=toolbarHeight) {
+        mode=Dropping;panel=Panel::None;hot={};
+        // A fast release can arrive before the next paint removes the popup.
+        if(hits.size()>baseHits)hits.resize(baseHits);
+    }
     if(mode==Idle || mode==Click) {
         auto h=target(x,y);
-        bool overCanvas=h.id==Cmd::None && inside(paper,x,y) && panel==Panel::None;
+        bool overCanvas=h.id==Cmd::None && onPaper(x,y) && panel==Panel::None;
         if (!hot.same(h.id,h.value)) {hoverSince=GetTickCount64();tooltip=false;repaint();}
         if (hoverCanvas || overCanvas) repaint();
         hot=h;hoverCanvas=overCanvas;
@@ -200,15 +246,22 @@ void App::move(float x,float y,float p) {
         panX=originX+x-start.x;panY=originY+y-start.y;layout();
     } else if (mode==Slider) adjust(x,y);
     else if (mode==Picking) pick(x,y);
+    else if (mode==Snapped)drawSnap(local(x,y));
     else if (mode==Stroke || mode==Shaping) {
         Point q=local(x,y,pressure?p:1.f);
         q.x=clamp(q.x,-float(doc.w)*2,doc.w*3.f);q.y=clamp(q.y,-float(doc.h)*2,doc.h*3.f);
         raw=q;
         if(mode==Shaping) doc.shape(start,q,activeStyle,Shape(shape));
         else {
+            if(!strokePath.empty() && std::hypot(q.x-anchor.x,q.y-anchor.y)*magnification()>=2.5f) {
+                anchor=q;stillSince=GetTickCount64();
+                if(strokePath.size()<8192)strokePath.push_back(q);
+                else strokePath.clear();
+            }
             float dx=q.x-last.x,dy=q.y-last.y;
             float dist=std::sqrt(dx*dx+dy*dy)*magnification();
-            if (smooth) q=last.mix(q,clamp(.44f+dist*.027f,.44f,.97f));
+            if(tool==Tool::Smudge && !activeStyle.erase && dist<magnification()*max(1.f,activeStyle.size*.08f*q.p))return;
+            if (smooth && tool!=Tool::Smudge) q=last.mix(q,clamp(.44f+dist*.027f,.44f,.97f));
             segment(last,q);last=q;
         }
     }
@@ -217,62 +270,33 @@ void App::move(float x,float y,float p) {
 void App::up(float x,float y,bool cancel) {
     auto old=mode;mode=Idle;pointer=-1;mouseButton=0;penDown=false;reverse=false;
     if(old==Click && !cancel && target(x,y).same(drag.id,drag.value)) { action(drag);return; }
-    if(old==Stroke || old==Shaping) {
+    if((old==Dropping || old==Filling) && !cancel)drop(x,y);
+    if(old==Stroke || old==Shaping || old==Snapped) {
+        auto before=doc.state;
         if(cancel)doc.previewReset();
         else if (old==Stroke) {
             Point end=local(x,y,raw.p);
             segment(last,raw);
             if(abs(end.x-raw.x)+abs(end.y-raw.y)>.05f)segment(raw,end);
-        } else doc.shape(start,local(x,y),activeStyle,Shape(shape));
-        doc.commit();changed();
+        } else if(old==Snapped)drawSnap(local(x,y));
+        else doc.shape(start,local(x,y),activeStyle,Shape(shape));
+        doc.commit();
+        if(doc.state!=before && !activeStyle.erase && tool!=Tool::Smudge)remember(activeStyle.color);
+        changed();
+    } else if(old==Slider && (drag.id==Cmd::Hue || drag.id==Cmd::SV)) {
+        if(!cancel)remember(chosen);
     } else if(old==Slider && drag.id==Cmd::LayerOpacity) {
         auto& layer=doc.current();
         int val=layer.opacity;layer.opacity=layerStart;
         if(!cancel)doc.properties(doc.active,layer.visible,val);
         doc.dirty=doc.all();changed();
-    } else if(old==Picking && !cancel) {
-        pick(x,y);if(tool==Tool::Pick)setTool(previous);
+    } else if(old==Picking) {
+        if(cancel)setColor(pickStart);
+        else {pick(x,y);remember(chosen);if(tool==Tool::Pick)setTool(previous);}
     }
     hoverCanvas=false;repaint();
 }
 
-void App::touch(UINT msg,U id,float x,float y) {
-    ULONGLONG elapsed=GetTickCount64()-penTime;
-    if (penDown || (penNear && elapsed<1000) || elapsed<240 || dialog || mouseButton) {
-        contacts.clear();return;
-    }
-    if (msg==WM_POINTERDOWN) {
-        if (contacts.empty()) {
-            if (mode!=Idle)return;
-            contacts[id]={x,y}; pointer=int(id);
-            bool control=target(x,y).id!=Cmd::None;
-            down(x,y,1,false,control||touchDraw?1:2);
-        } else if (contacts.size()==1 && (mode==Panning || mode==Stroke || mode==Shaping)) {
-            up(pointerX,pointerY,true);contacts[id]={x,y};
-            mode=Panning;
-        }
-        return;
-    }
-    auto it=contacts.find(id);
-    if(it==contacts.end())return;
-    if(msg==WM_POINTERUP || msg==WM_POINTERCAPTURECHANGED) {
-        contacts.erase(it);
-        if(contacts.empty()) up(x,y,msg!=WM_POINTERUP);
-        else {
-            auto pt=contacts.begin()->second;
-            start={pt.x,pt.y,1};originX=panX;originY=panY;
-        }
-        return;
-    }
-    if(contacts.size()==2) {
-        auto other=(it==contacts.begin()?contacts.rbegin()->second:contacts.begin()->second);
-        auto pt=it->second;
-        float d0=std::hypot(pt.x-other.x,pt.y-other.y),d1=std::hypot(x-other.x,y-other.y);
-        if(d0>5 && d1>5) view(zoom*d1/d0,(pt.x+other.x)*.5f,(pt.y+other.y)*.5f);
-        panX+=(x-pt.x)*.5f;panY+=(y-pt.y)*.5f;layout();repaint();
-    } else move(x,y,1);
-    it->second={x,y};
-}
 void App::key(WPARAM code) {
     if(dialog)return;
     if(code==VK_ESCAPE) {
@@ -301,6 +325,7 @@ void App::key(WPARAM code) {
     switch(code) {
     case VK_TAB:action({Cmd::Focus});break;
     case 'B':setTool(Tool::Brush);break;
+    case 'S':setTool(Tool::Smudge);break;
     case 'E':setTool(Tool::Erase);break;
     case 'G':setTool(Tool::Fill);break;
     case 'I':setTool(Tool::Pick);break;
@@ -318,6 +343,7 @@ void App::tick() {
     if (!tooltip && mode==Idle && panel==Panel::None && hot.id!=Cmd::None && hot.id!=Cmd::Block &&
         now-hoverSince>460 && !penDown && contacts.empty()) {tooltip=true;repaint();}
     if(noticeUntil && now>noticeUntil){noticeUntil=0;repaint();}
+    if(mode==Stroke && now-stillSince>=510) {stillSince=now;holdStroke();}
     if(mode!=Idle || dialog)return;
     if(!testing)pollUpdates();
     if(recovery.path.empty() || !IsWindow(hwnd))return;

@@ -29,7 +29,7 @@ inline void windowTest() {
     require(win!=nullptr,"native window");
     live.drawWindow();
     require(live.bitmap && live.window && live.target(live.toolX+20,25).same(Cmd::Tool,0)
-            && live.target(live.W-100,25).same(Cmd::Color),"Direct2D toolbar");
+            && live.target(live.W-28,25).same(Cmd::Color),"Direct2D toolbar");
     SendMessageW(win,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(400,300));
     for(int i=0;i<18;i++) {
         SendMessageW(win,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(401+i*7,310+i*5));
@@ -183,10 +183,11 @@ void App::runTests(const wstring& out) {
         for(size_t i=0;i<hits.size();++i) {
             auto h=hits[i];
             if(h.id==Cmd::Block) continue;
-            require(h.box.left>=0 && h.box.right<=W && h.box.bottom<=paper.top,"toolbar fits");
+            require(h.box.left>=0 && h.box.right<=W && h.box.top>=0 && h.box.bottom<=H,"toolbar fits");
             for(size_t j=i+1;j<hits.size();++j) {
+                if(hits[j].id==Cmd::Block)continue;
                 R q=hits[j].box;
-                require(q.left>=h.box.right || q.right<=h.box.left,"toolbar spacing");
+                require(q.left>=h.box.right || q.right<=h.box.left || q.top>=h.box.bottom || q.bottom<=h.box.top,"toolbar spacing");
             }
         }
     }
@@ -252,10 +253,106 @@ void App::runTests(const wstring& out) {
     require(focus && hits.size()==2,"focus mode");action({Cmd::Focus});
     updater.available=true;
     renderTest(out+L"\\update.png",1200,740);
-    require(target(5+min(202.f,toolX-230)+166,25).id==Cmd::Update,"update discovery");
+    require(target(5+min(194.f,std::floor(W*.5f)-77-329)+265,25).id==Cmd::Update,"update discovery");
     renderTest(L"",990,550);
     require(target(toolX+20,25).id==Cmd::Tool,"compact toolbar with update available");
     updater.available=false;
+    // Exercise the same hit testing and input state machine as the native window.
+    replace(Picture::blank(976,576));brush=0;brushSize[0]=12;opacity=100;setColor(0x2376a8);
+    renderTest(L"",1000,650);
+    auto control=[&](Cmd id) {
+        for(auto h:hits)if(h.id==id)return h.box;
+        throw std::runtime_error("missing control");
+    };
+    auto gesture=[&](int count) {
+        for(int i=0;i<count;++i)touch(WM_POINTERDOWN,20+i,460.f+i*50,310);
+        touch(WM_POINTERUPDATE,20,462,311);
+        for(int i=0;i<count;++i)touch(WM_POINTERUP,20+i,460.f+i*50,310);
+    };
+    R sizeTrack=control(Cmd::SideSize);
+    down(mx(sizeTrack),my(sizeTrack),1);move(mx(sizeTrack),sizeTrack.top+12,1);
+    require(diameter()==200,"sidebar maximum size");
+    up(pointerX,pointerY);click(Cmd::SideSize);click(Cmd::SideOpacity);
+    require(diameter()==51 && strength()==50,"sidebar adjustment");
+    click(Cmd::Tool,int(Tool::Smudge));click(Cmd::Tool,int(Tool::Smudge));
+    require(panel==Panel::Brushes && groupIndex==0,"smudge library");
+    renderTest(L"",1000,650);click(Cmd::Brush,0);renderTest(L"",1000,650);
+    require(tool==Tool::Smudge && smudgeTip==0 && strength()==74 && diameter()==84,"smudge settings");
+    click(Cmd::Tool,1);click(Cmd::Tool,1);renderTest(L"",1000,650);
+    click(Cmd::Texture,2);click(Cmd::Brush,3);
+    require(tool==Tool::Erase && eraserTip==3 && eraserGrain==Grain::Linen,"eraser library");
+    setTool(Tool::Brush);renderTest(L"",1000,650);
+    require(diameter()==51 && opacity==50 && texture()==Grain::None,"tools keep independent values");
+    opacity=100;brushSize[0]=12;
+    down(380,280,1);move(450,281,1);move(520,280,1);
+    stillSince=GetTickCount64()-600;tick();
+    require(mode==Snapped && snapped==Shape::Line,"hold line");
+    move(530,280,1);up(530,280);
+    auto lineState=doc.state;
+    setColor(0xc81942);down(450,280,1);holdStroke();
+    require(mode==Picking && chosen==0x2376a8,"hold samples under stroke");
+    up(450,280);require(doc.state==lineState,"sampling left no mark");
+    touchDraw=true;gesture(2);
+    require(!modified() && zoom==1 && panX==0 && panY==0,"two finger undo without ghost stroke or drift");
+    gesture(3);require(doc.state==lineState,"three finger redo");
+    setTool(Tool::Fill);gesture(2);
+    require(!modified(),"two finger undo with fill tool");
+    gesture(3);touchDraw=false;setTool(Tool::Brush);
+    down(360,210,1);move(635,212,1);move(635,420,1);move(360,420,1);move(360,210,1);
+    holdStroke();require(mode==Snapped && snapped==Shape::Rect,"hold rectangle");
+    up(360,210);
+    setColor(0xefa938);
+    auto chip=control(Cmd::Color);
+    down(mx(chip),my(chip),1);move(500,340,1);up(500,340);
+    auto pixel=[&](float xx,float yy) {auto q=local(xx,yy);return doc.current().pixels[int(q.y)*doc.w+int(q.x)];};
+    require(pixel(500,340)==0xffefa938 && !pixel(680,340) && tool==Tool::Brush,"drop colour inside rectangle");
+    auto filled=doc.current().pixels;
+    doc.undo();require(!pixel(500,340),"undo drop");
+    doc.undo(false);
+    down(580,320,1);
+    for(int i=1;i<=80;++i)move(500+80*std::cos(2*pi*i/80),320+50*std::sin(2*pi*i/80),1);
+    holdStroke();require(mode==Snapped && snapped==Shape::Oval,"hold oval");
+    up(580,320,true);require(doc.current().pixels==filled,"cancel snapped oval");
+    setTool(Tool::Smudge);down(600,340,1);move(658,340,1);up(667,340);
+    require(pixel(639,340)!=filled[(340-62)*976+639-12] && !pixel(780,340),"pull paint with smudge");
+    auto blended=doc.current().pixels;
+    doc.undo();require(doc.current().pixels==filled,"undo smudge");
+    doc.undo(false);require(doc.current().pixels==blended,"redo smudge");doc.undo();
+    click(Cmd::Layers);renderTest(L"",1000,650);click(Cmd::More,0);renderTest(L"",1000,650);
+    click(Cmd::AlphaLock);require(doc.current().alphaLock,"lock layer alpha");
+    doc.undo();require(!doc.current().alphaLock,"undo lock");doc.undo(false);
+    panel=Panel::None;setTool(Tool::Brush);renderTest(L"",1000,650);
+    setColor(0x22ccaa);down(520,340,1);move(710,340,1);up(710,340);
+    require(pixel(520,340)==0xff22ccaa && !pixel(690,340),"locked paint");
+    setTool(Tool::Smudge);down(570,340,1);move(675,340,1);up(675,340);
+    doc.fill(10,10,{Brush::Ink,0xcc2288});
+    for(size_t i=0;i<filled.size();++i)require((filled[i]>>24)==(doc.current().pixels[i]>>24),"preserve antialiased edges");
+    files::save(doc,out+L"\\locked.drawdrey");
+    auto locked=files::load(out+L"\\locked.drawdrey");
+    require(locked.layers[0].alphaLock && locked.layers[0].pixels==doc.current().pixels,"alpha lock file roundtrip");
+    click(Cmd::Color);renderTest(L"",1000,650);
+    down(mx(hueBox),hueBox.top+8,1);up(pointerX,pointerY);
+    require(hue<.001f && tool==Tool::Brush,"hue ring");
+    down(mx(svBox),my(svBox),1);move(mx(svBox)+70,my(svBox)-70,1);up(pointerX,pointerY);
+    require(chosen==0xff0000 && !recent.empty() && recent[0]==chosen,"colour disc rim");
+    renderTest(L"",1000,650);auto second=recent.at(1);click(Cmd::Recent,1);
+    require(chosen==second && panel==Panel::None,"reuse recent colour");
+    renderTest(L"",1000,650);
+    auto currentState=doc.state;
+    touch(WM_POINTERDOWN,41,440,350);touch(WM_POINTERDOWN,42,560,350);
+    touch(WM_POINTERUPDATE,42,440,470);touch(WM_POINTERUP,42,440,470);touch(WM_POINTERUP,41,440,350);
+    auto underFingers=local(440,410);
+    require(rotation>1.4f && std::abs(underFingers.x-488)<.01f && std::abs(underFingers.y-288)<.01f,"two finger rotation");
+    renderTest(out+L"\\turn.png",1000,650);
+    require(doc.state==currentState && !onPaper(14,65),"rotated hit test leaves artwork unchanged");
+    action({Cmd::Fit});require(rotation==0 && zoom==1,"fit resets rotation");
+    rightSide=true;renderTest(L"",1000,650);
+    require(control(Cmd::SideSize).left>W-55,"right-hand slider placement");
+    auto prefs=out+L"\\Preferences.bin";
+    preferences(true,prefs);rightSide=false;holdGestures=false;
+    preferences(false,prefs);
+    require(rightSide && holdGestures,"restore drawing preferences");
+    rightSide=false;
     bool rejected=false;
     try {
         updates::Bytes bad(104);memcpy(bad.data(),"DDUP",4);bad[4]=2;
