@@ -253,7 +253,7 @@ void App::runTests(const wstring& out) {
     require(focus && hits.size()==2,"focus mode");action({Cmd::Focus});
     updater.available=true;
     renderTest(out+L"\\update.png",1200,740);
-    require(target(5+min(194.f,std::floor(W*.5f)-77-329)+265,25).id==Cmd::Update,"update discovery");
+    require(target(5+min(194.f,std::floor(W*.5f)-77-358)+305,25).id==Cmd::Update,"update discovery");
     renderTest(L"",990,550);
     require(target(toolX+20,25).id==Cmd::Tool,"compact toolbar with update available");
     updater.available=false;
@@ -353,6 +353,117 @@ void App::runTests(const wstring& out) {
     preferences(false,prefs);
     require(rightSide && holdGestures,"restore drawing preferences");
     rightSide=false;
+    // Selection preview is isolated from the project, even after rendering.
+    replace(Picture::blank(976,576));brush=0;brushSize[0]=10;opacity=100;
+    auto screenTest=[&](){renderTest(L"",1000,650);};
+    screenTest();
+    auto stamp=[&](float sx,float sy,U color) {
+        setColor(color);down(sx,sy,1);up(sx,sy);
+    };
+    stamp(210,222,0xed6345);stamp(290,222,0x294ac8);stamp(250,310,0xa765ed);
+    stamp(740,440,0x63dd56);
+    auto original=doc.current().pixels;
+    auto originalState=doc.state;
+    click(Cmd::Select);screenTest();
+    down(160,180,1);move(340,180,1);move(250,337,1);up(160,180);
+    require(area.ready() && area.kind==Selection::Freehand,"freehand selection");
+    down(250,260,1);move(370,300,1);up(370,300);
+    renderTest(out+L"\\selection.png",1000,650);
+    require(doc.current().pixels==original && doc.state==originalState,"floating preview leaves project intact");
+    require(doc.merged[(262-62)*doc.w+330-12]==0xffed6345,"preview mapped to canvas coordinates");
+    click(Cmd::Apply);screenTest();
+    require(!area.open && !pixel(210,222) && pixel(330,262)==0xffed6345 && pixel(740,440)==0xff63dd56,"commit selected pixels only");
+    doc.undo();require(doc.current().pixels==original && doc.state==originalState,"move in one undo");
+    doc.undo(false);require(pixel(330,262)==0xffed6345,"redo selection");
+    doc.undo();
+    click(Cmd::Select);screenTest();
+    click(Cmd::SelectKind,1);down(310,246,1);move(170,200,1);up(170,200);
+    require(area.ready() && area.width()==90 && area.height()==10,"rectangle trims transparent pixels");
+    screenTest();click(Cmd::FlipX);click(Cmd::CopyArea);
+    down(250,222,1);move(450,222,1);up(450,222);
+    click(Cmd::Apply);
+    require(pixel(210,222)==0xffed6345 && pixel(410,222)==0xff294ac8 && pixel(490,222)==0xffed6345,"flip and duplicate");
+    doc.undo();screenTest();
+    click(Cmd::Select);screenTest();click(Cmd::SelectKind,2);
+    down(173,193,1);move(319,314,1);up(319,314);
+    require(area.ready() && area.height()>80,"ellipse selection");
+    screenTest();
+    auto grip=[&](int index) {
+        Point g=area.grip(index,magnification());
+        return Point{paper.left+g.x*magnification(),paper.top+g.y*magnification()};
+    };
+    auto corner=grip(2),fixed=grip(0);
+    down(corner.x,corner.y,1);move(2*corner.x-fixed.x,2*corner.y-fixed.y,1);up(pointerX,pointerY);
+    require(std::abs(area.pose.factor-2)<.001f && std::abs(grip(0).x-fixed.x)<.01f,"resize anchored at opposite corner");
+    auto handle=grip(4);
+    down(handle.x,handle.y,1);move(handle.x+75,handle.y+25,1);up(pointerX,pointerY);
+    require(std::abs(area.pose.angle)>.1f,"rotate selection with handle");
+    click(Cmd::Turn);click(Cmd::FlipY);screenTest();
+    click(Cmd::Cancel);screenTest();
+    require(doc.current().pixels==original && doc.state==originalState,"cancel every transform without affecting undo");
+    click(Cmd::Select);screenTest();click(Cmd::SelectKind,3);screenTest();
+    require(area.ready() && area.width()>500,"select whole layer");
+    click(Cmd::RemoveArea);screenTest();
+    require(!pixel(740,440) && !pixel(250,310),"delete selection");
+    doc.undo();require(original==doc.current().pixels,"undo selection delete");
+    click(Cmd::Layers);screenTest();click(Cmd::Add);screenTest();
+    doc.begin();doc.segment({130,160},{410,160},{Brush::Ink,0x808080,35,255});doc.commit();
+    click(Cmd::Layers);screenTest();click(Cmd::More,1);screenTest();
+    click(Cmd::Clip);screenTest();click(Cmd::BlendList);
+    renderTest(out+L"\\blending.png",1000,650);click(Cmd::BlendMode,int(Blend::Multiply));screenTest();
+    require(doc.current().clipped && doc.current().mode==Blend::Multiply,"layer effects menu");
+    doc.paper();doc.composite();
+    int middle=(222-62)*doc.w+210-12;
+    require(doc.merged[middle]==0xff773223 && doc.merged[middle+24]==0,"multiply clipped to paint");
+    auto composed=doc.merged;
+    doc.mergeDown();doc.composite();
+    require(doc.layers.size()==1 && doc.merged==composed,"merge clipped layer preserves edges");
+    doc.undo();doc.composite();require(doc.current().clipped && doc.merged==composed,"undo clipped merge");
+    files::save(doc,out+L"\\effects.drawdrey");
+    Document reopened;reopened.reset(files::load(out+L"\\effects.drawdrey"));reopened.composite();
+    require(reopened.current().mode==Blend::Multiply && reopened.current().clipped && reopened.merged==composed,"version 4 effects roundtrip");
+    doc.undo();doc.undo();require(doc.current().mode==Blend::Normal && doc.current().clipped,"undo blend");
+    doc.undo();require(!doc.current().clipped,"undo clipping");
+    for(int k=0;k<int(Blend::Count);++k) {
+        auto effect=Blend(k);
+        for(int a=0;a<=255;a+=5)for(int b=0;b<=255;b+=5) {
+            U src=scale(0xffddff00,a),dst=scale(0xffff2288,b);
+            U c=compositePixel(src,dst,effect);
+            require((c>>24)==(over(src,dst)>>24) && max({(c>>16)&255,(c>>8)&255,c&255})<=c>>24,"blend premultiplied alpha");
+            c=compositePixel(src,dst,effect,true);
+            require((c>>24)==U(b) && max({(c>>16)&255,(c>>8)&255,c&255})<=c>>24,"mask preserves base alpha");
+        }
+    }
+    replace(Picture::blank(976,576));screenTest();
+    click(Cmd::File);screenTest();click(Cmd::Guides);screenTest();
+    click(Cmd::Grid);click(Cmd::Mirror,4);renderTest(out+L"\\guides.png",1000,650);
+    require(grid && mirror==4 && !modified(),"drawing guides are view only");
+    click(Cmd::Close);screenTest();stamp(600,350,0x3186ca);
+    for(int i=0;i<8;++i)require(pixel(500+100*std::cos(i*pi/4),350+100*std::sin(i*pi/4))==0xff3186ca,"eight radial repeats");
+    doc.undo();require(!modified(),"undo radial repeats together");
+    mirror=3;stamp(600,450,0xdd6743);
+    require(pixel(400,450) && pixel(400,250) && pixel(600,250) && pixel(600,450),"quadrant symmetry");
+    doc.undo();mirror=2;stamp(600,450,0x212121);
+    require(pixel(600,250) && !pixel(400,450),"horizontal symmetry");
+    // Inserting an image is provisional. Cancelling must preserve both the
+    // project and its redo history. A completed insert is a single undo.
+    doc.undo();mirror=0;grid=false;
+    vector<U> image(80*60,0xff387cc1);image[0]=0;
+    files::png(out+L"\\insert.png",80,60,image.data());
+    insertImage(out+L"\\insert.png");screenTest();
+    require(area.inserting && doc.layers.size()==1 && doc.merged[288*doc.w+488]==0xff387cc1,"preview inserted image");
+    click(Cmd::Cancel);screenTest();
+    require(!modified() && doc.canRedo() && doc.merged[288*doc.w+488]==0xffffffff,"cancel insert retains redo and original pixels");
+    insertImage(out+L"\\insert.png");screenTest();
+    down(500,350,1);move(600,375,1);up(600,375);
+    click(Cmd::Apply);screenTest();
+    require(doc.layers.size()==2 && doc.active==1 && pixel(600,375)==0xff387cc1 && !pixel(560,345),"position image on its own layer");
+    doc.undo();require(!modified() && doc.active==0 && doc.layers.size()==1,"undo insert");
+    doc.undo(false);require(doc.active==1 && pixel(600,375)==0xff387cc1,"redo insert");
+    click(Cmd::Select);screenTest();click(Cmd::SelectKind,3);screenTest();
+    down(600,375,1);move(-250,375,1);up(-250,375);click(Cmd::Apply);
+    require(area.open && pixel(600,375)==0xff387cc1,"avoid dropping the entire selection off the canvas");
+    click(Cmd::Cancel);screenTest();
     bool rejected=false;
     try {
         updates::Bytes bad(104);memcpy(bad.data(),"DDUP",4);bad[4]=2;

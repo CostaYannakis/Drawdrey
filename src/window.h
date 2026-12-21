@@ -54,8 +54,8 @@ LRESULT App::message(UINT msg,WPARAM w,LPARAM l) {
     case WM_SETCURSOR:
         if(LOWORD(l)==HTCLIENT) {
             auto cursor=IDC_ARROW;
-            if(mode==Panning || (hoverCanvas && (tool==Tool::Hand || space)))cursor=IDC_SIZEALL;
-            else if(hoverCanvas || mode==Stroke || mode==Shaping)cursor=IDC_CROSS;
+            if(mode==Panning || mode==Moving || (area.ready() && hoverCanvas) || (hoverCanvas && (tool==Tool::Hand || space)))cursor=IDC_SIZEALL;
+            else if(hoverCanvas || mode==Stroke || mode==Shaping || mode==Selecting)cursor=IDC_CROSS;
             else if(hot.id!=Cmd::None && hot.id!=Cmd::Block)cursor=IDC_HAND;
             SetCursor(LoadCursorW(nullptr,cursor));return TRUE;
         } break;
@@ -142,16 +142,18 @@ LRESULT App::message(UINT msg,WPARAM w,LPARAM l) {
             } else move(p.x,p.y,pressureFactor(tip));
             // A busy pen queue can otherwise postpone WM_PAINT until the pen stops.
             if((mode==Stroke || mode==Shaping || mode==Snapped) && GetTickCount64()-lastFrame>=8)UpdateWindow(hwnd);
+            if((mode==Selecting || mode==Moving) && GetTickCount64()-lastFrame>=16)UpdateWindow(hwnd);
         } else if(msg==WM_POINTERUP && pointer==int(id))
             up(p.x,p.y,(info.pointerFlags&POINTER_FLAG_CANCELED)!=0);
         return 0;}
     case WM_DROPFILES:{
         HDROP drop=reinterpret_cast<HDROP>(w);wchar_t file[32768]={};
         DragQueryFileW(drop,0,file,_countof(file));DragFinish(drop);
-        if(*file && mode==Idle && !dialog)open(file);
+        if(*file && mode==Idle && !dialog && !area.open)open(file);
         return 0;}
     case WM_CLOSE:
         if(dialog)return 0;
+        if(area.open) {toast(L"Choose Done or Cancel before closing");return 0;}
         if(mode!=Idle)up(pointerX,pointerY,mode==Click || mode==Dropping || mode==Filling);
         if(confirm()) {recovery.clear();DestroyWindow(hwnd);}
         return 0;

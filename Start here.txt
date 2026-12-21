@@ -1,4 +1,4 @@
-Drawdrey 1.3.0
+Drawdrey 1.4.0
 ==============
 
 Open Drawdrey.exe and draw with a pen or mouse. A new canvas fits your
@@ -23,6 +23,34 @@ Drag to adjust the shape before you lift.
 Tap the stacked sheets to open Layers. Tap + to add a layer. Tap the
 three dots and switch on Alpha Lock to shade inside existing marks.
 Turn it off to erase or paint outside them.
+
+Select and move part of a drawing
+---------------------------------
+Tap the arrow beside Save or press V. Draw a loop, drag a rectangle or
+ellipse, or tap Whole layer. Drag to move the selection. Pull a corner
+to resize it or drag the mint handle to rotate. Turn on Copy to keep
+the original in place as well. Only the active layer changes.
+
+Tap Done or press Enter to apply. Anything outside the canvas is cropped.
+Tap Cancel or press Esc to go back. Delete clears just the selected paint.
+Use Undo to restore it. Turn off Alpha Lock before selecting.
+
+Add a picture
+-------------
+Tap the drawing name and choose Insert image. Pick a PNG, JPEG or BMP,
+position it and tap Done. It gets its own layer above the drawing.
+For tracing, reduce its opacity and add a blank layer on top.
+
+Shading and symmetry
+--------------------
+Paint a shape, add a layer above it and tap the three dots on the new
+layer. Turn on Clipping Mask to shade inside the shape. Try Multiply
+for shadows or Screen for highlights under Blend mode.
+
+Press D or choose Drawing guides from the drawing name menu. Try Radial
+to draw a flower with eight petals in one stroke. You can also mirror
+left to right, top to bottom or across all four corners. The square
+grid and guide lines stay out of saved artwork.
 
 Move and undo
 -------------

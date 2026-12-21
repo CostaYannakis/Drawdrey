@@ -74,6 +74,7 @@ void App::action(Hit h) {
     panel=Panel::None;
     int i=h.value;
 
+    if(area.open || h.id==Cmd::Select) {selectAction(h.id,i);return;}
     switch(h.id) {
     case Cmd::File:if(was!=Panel::File)panel=Panel::File;break;
     case Cmd::New:panel=Panel::New;break;
@@ -81,10 +82,19 @@ void App::action(Hit h) {
         if (confirm()) { newPage(i);recovery.clear(); }
         break;
     case Cmd::Open:open();break;
+    case Cmd::Insert:insertImage();break;
     case Cmd::Save:save();break;
     case Cmd::SaveAs:save(true);break;
     case Cmd::Export:save(false,true);break;
     case Cmd::Help:panel=Panel::Help;break;
+    case Cmd::Guides:panel=Panel::Guides;break;
+    case Cmd::Grid:grid=!grid;panel=was;break;
+    case Cmd::Clip:
+        if(doc.active || doc.current().clipped)
+            doc.properties(doc.active,doc.current().visible,doc.current().opacity,false,true);
+        panel=was;break;
+    case Cmd::BlendList:panel=Panel::BlendList;break;
+    case Cmd::BlendMode:doc.properties(doc.active,doc.current().visible,doc.current().opacity,false,false,Blend(i));panel=Panel::Layer;break;
     case Cmd::Update:checkUpdate();break;
     case Cmd::Focus:{
         float old=fit;
@@ -128,7 +138,7 @@ void App::action(Hit h) {
     case Cmd::Duplicate:doc.addLayer(true);break;
     case Cmd::Pressure:pressure=!pressure;panel=was;break;
     case Cmd::Smooth:smooth=!smooth;panel=was;break;
-    case Cmd::Mirror:mirror=!mirror;panel=was;break;
+    case Cmd::Mirror:mirror=i;panel=was;break;
     case Cmd::Touch:touchDraw=!touchDraw;panel=was;break;
     case Cmd::ZoomIn:view(zoom*1.25f,mx(work),my(work));panel=was;break;
     case Cmd::ZoomOut:view(zoom*.8f,mx(work),my(work));panel=was;break;
@@ -139,6 +149,7 @@ void App::action(Hit h) {
     if(!testing && (h.id==Cmd::SwapSide || h.id==Cmd::Hold || h.id==Cmd::Touch || h.id==Cmd::Pressure || h.id==Cmd::Smooth))
         preferences(true,files::dataPath(L"Preferences.bin"));
     if(panel==Panel::Brushes && was!=Panel::Brushes)groupIndex=tip()/5;
+    if(was==Panel::BlendList && h.id==Cmd::Close)panel=Panel::Layer;
     if(was==Panel::Layer && (h.id==Cmd::Up || h.id==Cmd::Down || h.id==Cmd::Duplicate ||
        h.id==Cmd::Merge || h.id==Cmd::Close || h.id==Cmd::Delete)) panel=Panel::Layers;
     if(before!=doc.state) { if(h.id!=Cmd::Visibility && h.id!=Cmd::Paper)reveal(); changed(); }
@@ -171,7 +182,20 @@ void App::segment(Point p,Point q) {
         else doc.segment(p,q,activeStyle);
     };
     stroke();
-    if(mirror) { p.x=doc.w-p.x;q.x=doc.w-q.x;stroke(); }
+    if(mirror==1 || mirror==3) {p.x=doc.w-p.x;q.x=doc.w-q.x;stroke();}
+    if(mirror==2 || mirror==3) {p.y=doc.h-p.y;q.y=doc.h-q.y;stroke();}
+    if(mirror==3) {p.x=doc.w-p.x;q.x=doc.w-q.x;stroke();}
+    if(mirror==4) {
+        Point a=p,b=q;
+        for(int i=1;i<8;++i) {
+            float c=std::cos(i*pi/4),s=std::sin(i*pi/4);
+            auto turn=[&](Point v)->Point {
+                float x=v.x-doc.w*.5f,y=v.y-doc.h*.5f;
+                return {doc.w*.5f+c*x-s*y,doc.h*.5f+s*x+c*y,v.p};
+            };
+            p=turn(a);q=turn(b);stroke();
+        }
+    }
 }
 void App::pick(float x,float y) {
     auto p=local(x,y);
@@ -207,9 +231,10 @@ void App::down(float x,float y,float pressureValue,bool eraser,int button) {
     }
     if(panel!=Panel::None) return;
     start={x,y,1};
-    if (space || button==2 || (tool==Tool::Hand && !eraser && button!=3)) {
+    if (space || button==2 || (!area.open && tool==Tool::Hand && !eraser && button!=3)) {
         mode=Panning;originX=panX;originY=panY;return;
     }
+    if(area.open) {selectDown(local(x,y));return;}
     if(!onPaper(x,y))return;
     if((tool==Tool::Pick && !eraser) || button==3) { mode=Picking;pickStart=chosen;pick(x,y);return; }
     if(!doc.current().visible || !doc.current().opacity) { toast(L"Show the selected layer to draw on it");return; }
@@ -242,6 +267,7 @@ void App::move(float x,float y,float p) {
         hot=h;hoverCanvas=overCanvas;
         return;
     }
+    if(mode==Selecting || mode==Moving) {selectMove(local(x,y));return;}
     if(mode==Panning) {
         panX=originX+x-start.x;panY=originY+y-start.y;layout();
     } else if (mode==Slider) adjust(x,y);
@@ -269,6 +295,7 @@ void App::move(float x,float y,float p) {
 }
 void App::up(float x,float y,bool cancel) {
     auto old=mode;mode=Idle;pointer=-1;mouseButton=0;penDown=false;reverse=false;
+    if(old==Selecting || old==Moving) {selectUp(local(x,y),cancel);return;}
     if(old==Click && !cancel && target(x,y).same(drag.id,drag.value)) { action(drag);return; }
     if((old==Dropping || old==Filling) && !cancel)drop(x,y);
     if(old==Stroke || old==Shaping || old==Snapped) {
@@ -301,6 +328,7 @@ void App::key(WPARAM code) {
     if(dialog)return;
     if(code==VK_ESCAPE) {
         if(mode!=Idle) up(pointerX,pointerY,true);
+        else if(area.open)action({Cmd::Cancel});
         else if(panel!=Panel::None) {panel=Panel::None;repaint();}
         else if(focus)action({Cmd::Focus});
         else setTool(Tool::Brush);
@@ -308,6 +336,14 @@ void App::key(WPARAM code) {
     }
     if(mode!=Idle)return;
     bool ctrl=GetKeyState(VK_CONTROL)<0,shift=GetKeyState(VK_SHIFT)<0;
+    if(area.open) {
+        if(code==VK_RETURN && area.ready())action({Cmd::Apply});
+        else if(code==VK_DELETE && area.ready())action({Cmd::RemoveArea});
+        else if(code==VK_SPACE)space=true;
+        else if(code=='0')center();
+        else if(ctrl && code=='Z')action({Cmd::Cancel});
+        return;
+    }
     if(ctrl) {
         switch(code) {
         case 'Z':action({shift?Cmd::Redo:Cmd::Undo});break;
@@ -315,7 +351,7 @@ void App::key(WPARAM code) {
         case 'N':action({Cmd::New});break;
         case 'S':action({shift?Cmd::SaveAs:Cmd::Save});break;
         case 'E':action({Cmd::Export});break;
-        case 'O':action({Cmd::Open});break;
+        case 'O':action({shift?Cmd::Insert:Cmd::Open});break;
         case '0':action({Cmd::Fit});break;
         }
         return;
@@ -324,6 +360,8 @@ void App::key(WPARAM code) {
     panel=Panel::None;
     switch(code) {
     case VK_TAB:action({Cmd::Focus});break;
+    case 'V':action({Cmd::Select});break;
+    case 'D':action({Cmd::Guides});break;
     case 'B':setTool(Tool::Brush);break;
     case 'S':setTool(Tool::Smudge);break;
     case 'E':setTool(Tool::Erase);break;
@@ -345,7 +383,7 @@ void App::tick() {
     if(noticeUntil && now>noticeUntil){noticeUntil=0;repaint();}
     if(mode==Stroke && now-stillSince>=510) {stillSince=now;holdStroke();}
     if(mode!=Idle || dialog)return;
-    if(!testing)pollUpdates();
+    if(!testing && !area.open)pollUpdates();
     if(recovery.path.empty() || !IsWindow(hwnd))return;
     if (recovery.status==-1) {
         recovery.status=0;

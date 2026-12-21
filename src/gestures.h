@@ -63,12 +63,12 @@ void App::touch(UINT msg,U id,float x,float y) {
         if(contacts.empty()) {
             if(mode!=Idle)return;
             bool control=target(x,y).id!=Cmd::None;
-            touchStart=now;fingers=1;canTap=!control && panel==Panel::None;
+            touchStart=now;fingers=1;canTap=!area.open && !control && panel==Panel::None;
             initialZoom=zoom;initialX=panX;initialY=panY;initialRotation=rotation;twist=0;
             touchOrigins.clear();pointer=int(id);
             contacts[id]=touchOrigins[id]={x,y};
-            down(x,y,1,false,control||touchDraw?1:2);
-        } else if(mode==Panning || mode==Stroke || mode==Shaping || mode==Filling || mode==Picking || mode==Snapped) {
+            down(x,y,1,false,control||touchDraw||area.open?1:2);
+        } else if(mode==Panning || mode==Selecting || mode==Moving || mode==Stroke || mode==Shaping || mode==Filling || mode==Picking || mode==Snapped) {
             if(contacts.size()==1) { up(pointerX,pointerY,true);mode=Panning; }
             contacts[id]=touchOrigins[id]={x,y};
             if(++fingers>3 || target(x,y).id!=Cmd::None)canTap=false;

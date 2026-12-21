@@ -2,6 +2,7 @@
 #define NOMINMAX
 #define _WIN32_WINNT 0x0A00
 #include "graphics.h"
+#include "selection.h"
 #include "update.h"
 #include <windowsx.h>
 #include <shellapi.h>
@@ -12,13 +13,15 @@
 namespace ui {
 using std::to_wstring;
 enum class Tool { Brush, Erase, Fill, Pick, Shapes, Hand, Smudge };
-enum class Panel { None, File, New, Brushes, Color, Shapes, Layer, Help, Layers, Zoom, Settings };
+enum class Panel { None, File, New, Brushes, Color, Shapes, Layer, Help, Layers, Zoom, Settings, BlendList, Guides };
 enum class Cmd {
     None, Block, File, New, Open, Save, SaveAs, Export, Undo, Redo, Focus, Help, Tool,
     Brushes, Brush, Size, Opacity, Color, Swatch, SV, Hue, Shape, Shapes, Pressure,
     Add, Layer, More, Visibility, Paper, Scroll, LayerOpacity, Duplicate, Up, Down, Merge, Delete, Clear,
     ZoomOut, ZoomIn, Fit, Actual, NewSize, Close, Smooth, Mirror, Touch, Layers, Zoom, Settings,
-    BrushGroup, Texture, Update, Recent, AlphaLock, SwapSide, Hold, SideSize, SideOpacity
+    BrushGroup, Texture, Update, Recent, AlphaLock, SwapSide, Hold, SideSize, SideOpacity,
+    Insert, Select, SelectKind, Reselect, Apply, Cancel, FlipX, FlipY, Turn, CopyArea, RemoveArea,
+    BlendList, BlendMode, Clip, Guides, Grid
 };
 struct Hit {
     Cmd id=Cmd::None;
@@ -32,6 +35,9 @@ constexpr const wchar_t* brushName[]={L"Studio pen",L"Pencil",L"Marker",L"Airbru
     L"Charcoal",L"Chalk",L"Crayon",L"Oil pastel",L"Dry brush",
     L"Watercolour",L"Spray",L"Halftone",L"Crosshatch",L"Chisel pen"};
 static_assert(_countof(brushName)==brushCount);
+constexpr const wchar_t* blendNames[]={L"Normal",L"Multiply",L"Screen",L"Overlay",L"Darken",L"Lighten",L"Add",L"Difference"};
+static_assert(_countof(blendNames)==int(Blend::Count));
+constexpr const wchar_t* guideNames[]={L"Off",L"Vertical",L"Horizontal",L"Quadrant",L"Radial"};
 constexpr const wchar_t* shapeName[]={L"Line",L"Ellipse",L"Rectangle"};
 constexpr const wchar_t* toolName[]={L"Brush",L"Eraser",L"Fill",L"Picker",L"Shapes",L"Pan",L"Smudge"};
 constexpr const wchar_t* sizes[]={L"Fit window",L"Landscape",L"Portrait",L"Square",L"Full HD",L"4K UHD"};
@@ -47,6 +53,7 @@ struct App : Graphics {
     std::array<ComPtr<ID2D1Bitmap>,maxLayers> thumbs;
     uint64_t thumbState=0;
     Document doc;
+    Selection area;
     files::Recovery recovery;
     updates::Client updater;
     HANDLE singleton=nullptr;
@@ -61,7 +68,9 @@ struct App : Graphics {
     ULONGLONG hoverSince=0;
     bool tooltip=false;
     bool rightSide=false,holdGestures=true;
-    bool focus=false,mirror=false,pressure=true,smooth=true,touchDraw=false;
+    int mirror=0;
+    bool grid=false;
+    bool focus=false,pressure=true,smooth=true,touchDraw=false;
     bool dialog=false,tracking=false,testing=false;
     Tool tool=Tool::Brush,previous=Tool::Brush;
     int brush=0,shape=0,opacity=100,eraserOpacity=100;
@@ -80,7 +89,7 @@ struct App : Graphics {
     size_t baseHits=0;
     Hit hot,drag;
     float pointerX=-1,pointerY=-1;
-    enum Mode { Idle, Stroke, Shaping, Panning, Slider, Click, Picking, Dropping, Filling, Snapped } mode=Idle;
+    enum Mode { Idle, Stroke, Shaping, Panning, Slider, Click, Picking, Dropping, Filling, Snapped, Selecting, Moving } mode=Idle;
     bool space=false,penNear=false,penDown=false,hoverCanvas=false;
     bool reverse=false;
     int pointer=-1,mouseButton=0,layerStart=0;
@@ -148,9 +157,9 @@ struct App : Graphics {
     }
     std::pair<int,int> pageSize(int i) const {
         if(i>0)return {dimensions[i][0],dimensions[i][1]};
-        R area=viewport(false);
-        float ratio=2560.f/max(width(area),height(area));
-        return {max(1,ir(width(area)*ratio)),max(1,ir(height(area)*ratio))};
+        R bounds=viewport(false);
+        float ratio=2560.f/max(width(bounds),height(bounds));
+        return {max(1,ir(width(bounds)*ratio)),max(1,ir(height(bounds)*ratio))};
     }
     void newPage(int index=0) {
         auto [w,h]=pageSize(index);
@@ -201,7 +210,7 @@ struct App : Graphics {
         next.reset(std::move(p)); doc=std::move(next);
         path=std::move(file); name=std::move(label); saved=unsaved?0:doc.state;
         thumbState=0; bitmap.Reset(); panel=Panel::None;
-        focus=false; first=0; mirror=false; setTool(Tool::Brush);
+        focus=false; first=0; mirror=0;grid=false;area=Selection{}; setTool(Tool::Brush);
         center(); reveal(); changed();
     }
     void hit(Cmd id,R r,int v=0) { hits.push_back({id,v,r}); }
@@ -220,6 +229,14 @@ struct App : Graphics {
     void drawPicture();
     void header();
     void sidebar();
+    void guides();
+    void selectionBar();
+    void selectionOutline();
+    void selectAction(Cmd id,int index);
+    void insertImage(wstring file=L"");
+    void selectDown(Point p);
+    void selectMove(Point p);
+    void selectUp(Point p,bool cancel);
     void colourWheel();
     void feedback();
     void holdStroke();
@@ -254,6 +271,7 @@ struct App : Graphics {
     void runTests(const wstring&);
 };
 #include "controls.h"
+#include "transform.h"
 #include "studio.h"
 #include "gestures.h"
 #include "input.h"

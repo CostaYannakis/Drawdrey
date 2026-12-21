@@ -108,10 +108,11 @@ inline void unpack(const vector<U>& words,vector<U>& result) {
 inline void save(const Picture& d, const wstring& path) {
     replace(path,[&](File& f) {
         bool locked=std::any_of(d.layers.begin(),d.layers.end(),[](const Layer& l){return l.alphaLock;});
-        f.write("DRAWDREY",8); f.put(locked?3:2);
+        bool effects=std::any_of(d.layers.begin(),d.layers.end(),[](const Layer& l){return l.clipped || l.mode!=Blend::Normal;});
+        f.write("DRAWDREY",8); f.put(effects?4:locked?3:2);
         f.put(d.w); f.put(d.h); f.put(U(d.layers.size())); f.put(d.active); f.put(d.white);
         for (auto& l:d.layers) {
-            f.put(l.id); f.put(U(l.visible)|(U(l.alphaLock)<<1)); f.put(l.opacity); f.put(checksum(l));
+            f.put(l.id); f.put(U(l.visible)|(U(l.alphaLock)<<1)|(U(l.clipped)<<2)|(U(l.mode)<<3)); f.put(l.opacity); f.put(checksum(l));
             auto packed=pack(l.pixels);
             f.put(U(packed.size()));
             const auto& payload=packed.empty()?l.pixels:packed;
@@ -124,7 +125,7 @@ inline Picture load(const wstring& path) {
     check(f.h!=INVALID_HANDLE_VALUE);
     char magic[8]; f.read(magic,8);
     U version=f.get();
-    check(!memcmp(magic,"DRAWDREY",8) && version>=1 && version<=3);
+    check(!memcmp(magic,"DRAWDREY",8) && version>=1 && version<=4);
     U w=f.get(),h=f.get(),n=f.get(),active=f.get(),paper=f.get();
     check(Picture::valid(w,h,n) && active<n && paper<=1);
     LARGE_INTEGER size;
@@ -134,8 +135,9 @@ inline Picture load(const wstring& path) {
     p.layers.resize(n);
     for (auto& l:p.layers) {
         U id=f.get(), flags=f.get(), opacity=f.get(), hash=f.get();
-        check(id>0 && id<1000000 && flags<=(version==3?3u:1u) && opacity<=255);
+        check(id>0 && id<1000000 && flags<=(version==4?(U(Blend::Count)<<3)-1:version==3?3u:1u) && opacity<=255);
         l.id=id; p.nextId=max(p.nextId,l.id+1); l.visible=(flags&1)!=0; l.alphaLock=(flags&2)!=0; l.opacity=opacity;
+        l.clipped=(flags&4)!=0; l.mode=Blend(flags>>3);
         l.pixels.resize(p.count());
         U nwords=version==1?0:f.get();
         check(nwords<p.count());
@@ -195,21 +197,22 @@ inline void png(const wstring& path,int w,int h,const U* pixels) {
         GlobalUnlock(mem);
     });
 }
-enum Dialog { Open, Save, Export };
+enum Dialog { Open, Save, Export, Insert };
 inline wstring choose(HWND owner,Dialog mode,const wstring& initial) {
     wchar_t name[32768]={};
-    const bool pngFile=mode==Export;
-    auto ext=pngFile?L"png":L"drawdrey";
-    if (mode!=Open) wcsncpy_s(name,initial.c_str(),_TRUNCATE);
+    const bool pngFile=mode==Export,reading=mode==Open || mode==Insert;
+    auto ext=pngFile || mode==Insert?L"png":L"drawdrey";
+    if (!reading) wcsncpy_s(name,initial.c_str(),_TRUNCATE);
     OPENFILENAMEW of{sizeof(of)};
     of.hwndOwner=owner; of.lpstrFile=name; of.nMaxFile=_countof(name);
-    of.lpstrTitle=mode==Open?L"Open drawing":pngFile?L"Export picture":L"Save drawing with layers";
-    of.lpstrFilter=mode==Open?L"Drawings and pictures\0*.drawdrey;*.png;*.jpg;*.jpeg;*.bmp\0Drawdrey\0*.drawdrey\0Images\0*.png;*.jpg;*.jpeg;*.bmp\0":
+    of.lpstrTitle=mode==Insert?L"Insert image as a layer":mode==Open?L"Open drawing":pngFile?L"Export picture":L"Save drawing with layers";
+    of.lpstrFilter=mode==Insert?L"Images\0*.png;*.jpg;*.jpeg;*.bmp\0":
+        mode==Open?L"Drawings and pictures\0*.drawdrey;*.png;*.jpg;*.jpeg;*.bmp\0Drawdrey\0*.drawdrey\0Images\0*.png;*.jpg;*.jpeg;*.bmp\0":
         pngFile?L"PNG image\0*.png\0":L"Drawdrey project\0*.drawdrey\0";
     of.lpstrDefExt=ext;
     of.Flags=OFN_EXPLORER|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR|OFN_HIDEREADONLY|
-        (mode==Open?OFN_FILEMUSTEXIST:OFN_OVERWRITEPROMPT);
-    if (mode==Open) return GetOpenFileNameW(&of)?wstring(name):L"";
+        (reading?OFN_FILEMUSTEXIST:OFN_OVERWRITEPROMPT);
+    if (reading) return GetOpenFileNameW(&of)?wstring(name):L"";
     if (!GetSaveFileNameW(&of)) return {};
     wstring path=name;
     if (!endsWith(path,(wstring(L".")+ext).c_str())) {

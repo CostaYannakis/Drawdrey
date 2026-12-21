@@ -92,3 +92,21 @@ void App::feedback() {
         ring(pointerX,pointerY,6,white,1.6f);
     }
 }
+void App::guides() {
+    float cx=mx(paper),cy=my(paper);
+    if(grid) {
+        float step=128*magnification();
+        while(step<22)step*=2;
+        for(float x=paper.left+step;x<paper.right;x+=step)line(x,paper.top,x,paper.bottom,0x687b89,1,.35f);
+        for(float y=paper.top+step;y<paper.bottom;y+=step)line(paper.left,y,paper.right,y,0x687b89,1,.35f);
+    }
+    auto axis=[&](float x,float y,float u,float v) {
+        line(x,y,u,v,chrome,2,.33f);line(x,y,u,v,accent,1,.9f);
+    };
+    if(mirror==1 || mirror>=3)axis(cx,paper.top,cx,paper.bottom);
+    if(mirror>=2)axis(paper.left,cy,paper.right,cy);
+    if(mirror==4) {
+        float d=min(width(paper),height(paper))*.5f;
+        axis(cx-d,cy-d,cx+d,cy+d);axis(cx-d,cy+d,cx+d,cy-d);
+    }
+}

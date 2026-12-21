@@ -12,6 +12,18 @@ Drawdrey is a standalone C++17 drawing app for x64 Windows 10 and 11. Run `Drawd
 | :---: | :---: | :---: |
 | [![Dry media brushes and ten sample strokes showing different textures](docs/screenshots/brushes.png)](docs/screenshots/brushes.png) | [![Choosing an orange shade for a citrus illustration](docs/screenshots/colour.png)](docs/screenshots/colour.png) | [![The seven layers of Afterglow, from the sky to the sailboat](docs/screenshots/layers.png)](docs/screenshots/layers.png) |
 
+| Select and transform | Layer blending | Drawing guides |
+| :---: | :---: | :---: |
+| [![The sailboat and reflection selected with resize and rotation handles](docs/screenshots/selection.png)](docs/screenshots/selection.png) | [![Screen mode brightens a pair of citrus leaves](docs/screenshots/blending.png)](docs/screenshots/blending.png) | [![An eightfold floral pattern drawn with the radial guide](docs/screenshots/guides.png)](docs/screenshots/guides.png) |
+
+## New in 1.4
+
+- **Select and transform**. Tap the arrow beside Save or press **V**. Draw a loop around the paint you want to move, drag a rectangle or ellipse, or choose Whole layer. Drag to move, use a corner to resize proportionally or turn the mint handle to rotate. **Copy** keeps the original on the same layer. **Done** commits one undoable edit. **Cancel** restores the original. The canvas crops anything beyond its edges.
+- **Insert image**. Choose this from the drawing name menu to bring a PNG, JPEG or BMP into the current drawing. Position it and tap Done to add it as a new top layer. Reduce its opacity and add a blank layer above it to trace.
+- **Clipping Mask**. Paint a base shape, add a layer above it and choose **Layers → ••• → Clipping Mask** on the upper layer. Shade the shape without changing its pixels. Consecutive clipped layers share the nearest unclipped layer below them.
+- **Blend mode**. Open the same layer menu and try Multiply for shadows or Screen for highlights. The other modes are Normal, Overlay, Darken, Lighten, Add and Difference. Merge down is available for ordinary layer pairs and for a clipped layer directly above its base when the result can preserve the effect.
+- **Drawing guides**. Press **D** or choose Drawing guides from the drawing name menu. Brush, Smudge and Eraser support vertical, horizontal, quadrant and eight-way radial symmetry. You can also show a square grid. Guides only appear on screen.
+
 ## Drawing with a pen
 
 - Drag the upper side slider for size and the lower one for opacity or smudge strength. Press **F1** to move the sliders to the other side. **Tab** hides the controls.
@@ -34,9 +46,9 @@ Tap the active Brush, Smudge or Eraser to open its library. Each brush remembers
 ## Artwork and files
 
 - The default canvas matches the drawing area when the page is created, with 2560 pixels on the long side. New canvas also offers 1600 × 1200 landscape, 1200 × 1600 portrait, 2400 × 2400 square, 1920 × 1080 Full HD and 3840 × 2160 4K UHD. Resizing the window changes the view and preserves the artwork’s dimensions.
-- Project files preserve pixels, layer order, visibility, opacity, Alpha Lock, active layer and paper visibility. Undo history and tool choices last for the session.
+- Project files preserve pixels, layer order, visibility, opacity, Alpha Lock, blend modes, clipping masks, active layer and paper visibility. Undo history and tool choices last for the session.
 - Opening a PNG, JPEG or BMP starts a separate project. Export writes a flattened PNG at full resolution, including transparency when Paper is hidden. The image limit is 4096 pixels per side and 12,582,912 pixels total. The app supports up to 12 layers with a combined pixel budget of 192 MiB.
-- Direct2D draws the interface and displays the canvas. The CPU updates premultiplied BGRA pixels in the changed area. Undo records touched 64 × 64 tiles with a history target of 128 MiB or 160 edits. Drawdrey 1.3 reads project versions 1 to 3. It writes version 2 unless a layer uses Alpha Lock. Projects saved with Alpha Lock use version 3 and require Drawdrey 1.3 or newer.
+- Direct2D draws the interface and displays the canvas. The CPU updates premultiplied BGRA pixels in the changed area. Undo records touched 64 × 64 tiles with a history target of 128 MiB or 160 edits. Drawdrey 1.4 reads project versions 1 to 4. It writes version 2 for ordinary layers, version 3 for Alpha Lock, and version 4 for clipping masks or non-Normal blend modes. Version 4 files need Drawdrey 1.4 or newer.
 - After a pause in drawing, the first window writes a recovery snapshot to `%LOCALAPPDATA%\Drawdrey\Recovery.drawdrey`. Saving or intentionally discarding the picture clears it. Other windows require manual saves.
 - Windows Ink pen input uses pressure and the inverted eraser flag when reported by the driver. With legacy mouse-only tablet drivers, use Size to control width. Touch moves the page by default. Help and preferences lets you enable finger painting. Mirror mode reflects freehand, smudge and eraser strokes. Sidebar position, finger drawing, hold gestures, pressure and smoothing preferences are kept in `%LOCALAPPDATA%\Drawdrey\Preferences.bin`.
 
@@ -45,6 +57,9 @@ Tap the active Brush, Smudge or Eraser to open its library. Each brush remembers
 | Action | Shortcut |
 | --- | --- |
 | Brush, Smudge, Eraser, Fill, Picker, Shapes, Pan | B, S, E, G, I, U, H |
+| Select and transform, drawing guides | V, D |
+| Apply selection, cancel selection | Enter, Esc |
+| Insert an image as a layer | Ctrl+Shift+O |
 | Undo, redo | Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z |
 | New, open, save, save a copy, export PNG | Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S, Ctrl+E |
 | Brush size | [ and ] |

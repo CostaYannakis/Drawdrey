@@ -29,7 +29,7 @@ inline U hsv(float h,float s,float v) {
 enum class Icon {
     Pen, Smudge, Eraser, Fill, Pick, Shapes, Hand, Undo, Redo, Save, Export, NewFile, Open, Focus,
     Close, Back, Chevron, Layers, Plus, Minus, Fit, Eye, Hidden, Dots, Up, Down, Copy, Delete,
-    Merge, Help, Check, Line, Oval, Rect, Trash, Size, Opacity, Clear, Arrow, Empty
+    Merge, Help, Check, Line, Oval, Rect, Trash, Size, Opacity, Clear, Arrow, Select, Grid, Empty
 };
 enum Align { Left, Center, Right };
 struct Graphics {
@@ -127,6 +127,11 @@ struct Graphics {
         };
         const P C{-99,0};
         switch(id) {
+        case Icon::Select:
+            path({{3,2},{20,10},{13,12},{19,19},{16,22},{10,15},{7,21}},true);break;
+        case Icon::Grid:
+            edge(rect(3,3,18,18),c,2,sw);
+            l(9,3,9,21);l(15,3,15,21);l(3,9,21,9);l(3,15,21,15);break;
         case Icon::Pen:
             path({{10,12},C,{13,8},{19,1},{21,3},C,{23,5},{16,11},{12,14}},true);
             path({{11.9f,14},C,{13,21},{5,21},{2,20},C,{6,18},{3,11},{10,12}},true,true); break;

@@ -65,11 +65,40 @@ struct Style {
     bool erase = false;
     Grain grain = Grain::None;
 };
+enum class Blend { Normal, Multiply, Screen, Overlay, Darken, Lighten, Add, Difference, Count };
+
+// Premultiplied source-over. For a clipping mask, keep the base coverage
+// and blend only where the base already has pigment (source-atop).
+inline U compositePixel(U src,U dst,Blend mode,bool clipped=false) {
+    if(!src)return dst;
+    if(!dst)return clipped?0:src;
+    if(!clipped && mode==Blend::Normal)return over(src,dst);
+    int a=src>>24,b=dst>>24;
+    int alpha=clipped?b:a+times(b,255-a);
+    auto channel=[&](int shift) {
+        int s=(src>>shift)&255,d=(dst>>shift)&255;
+        int x=s*b,y=d*a,z=a*b;
+        int mix=x;
+        switch(mode) {
+        case Blend::Multiply:mix=s*d;break;
+        case Blend::Screen:mix=x+y-s*d;break;
+        case Blend::Overlay:mix=2*d<=b?2*s*d:z-2*(a-s)*(b-d);break;
+        case Blend::Darken:mix=min(x,y);break;
+        case Blend::Lighten:mix=max(x,y);break;
+        case Blend::Add:mix=min(z,x+y);break;
+        case Blend::Difference:mix=std::abs(x-y);break;
+        default:break;
+        }
+        return U((mix+d*(255-a)+(clipped?0:s*(255-b))+127)/255)<<shift;
+    };
+    return (U(alpha)<<24)|channel(16)|channel(8)|channel(0);
+}
 struct Layer {
     vector<U> pixels;
     int id = 1;
     int opacity = 255;
-    bool visible = true, alphaLock = false;
+    bool visible = true, alphaLock = false, clipped = false;
+    Blend mode=Blend::Normal;
 };
 struct Tile {
     Box box;
@@ -163,6 +192,8 @@ class Document : public Picture {
         } else if (e.type==Edit::Swap) {
             std::swap(layers[k],layers[e.other]); active=back?k:e.other;
         } else if (e.type==Edit::Properties) {
+            std::swap(layers[k].mode,e.layer.mode);
+            std::swap(layers[k].clipped,e.layer.clipped);
             std::swap(layers[k].alphaLock,e.layer.alphaLock);
             std::swap(layers[k].visible,e.layer.visible); std::swap(layers[k].opacity,e.layer.opacity);
         } else if (e.type==Edit::Paper) white=!white;
@@ -234,24 +265,55 @@ public:
         tileMap.resize(cols*((h+tile-1)/tile),-1);
         mask.resize(count()); merged.resize(count()); dirty=all();
     }
-    Box composite() {
+    Box composite(const vector<U>* preview=nullptr) {
         Box b=dirty;
         if (b.empty()) return {};
         dirty={};
         for (int y=b.t;y<b.b;y++) {
             U* dst=merged.data()+y*w;
             std::fill(dst+b.l,dst+b.r,white?0xffffffffu:0u);
-            for (auto& layer:layers) {
+            auto row=[&](int i){return (preview && i==active?preview->data():layers[i].pixels.data())+y*w;};
+            int next=0;
+            while(next<int(layers.size())) {
+                int base=next++;
+                while(next<int(layers.size()) && layers[next].clipped)++next;
+                auto& layer=layers[base];
                 if (!layer.visible || !layer.opacity) continue;
-                const U* src=layer.pixels.data()+y*w;
-                if (layer.opacity==255) {
-                    for (int x=b.l;x<b.r;x++) if (src[x]) dst[x]=over(src[x],dst[x]);
-                } else {
-                    for (int x=b.l;x<b.r;x++) if (src[x]) dst[x]=over(scale(src[x],layer.opacity),dst[x]);
+                const U* src=row(base);
+                if(next==base+1 && layer.mode==Blend::Normal) {
+                    if(layer.opacity==255) {
+                        for(int x=b.l;x<b.r;x++)if(src[x])dst[x]=over(src[x],dst[x]);
+                    } else {
+                        for(int x=b.l;x<b.r;x++)if(src[x])dst[x]=over(scale(src[x],layer.opacity),dst[x]);
+                    }
+                    continue;
+                }
+                for(int x=b.l;x<b.r;x++) {
+                    U group=src[x];
+                    if(!group)continue;
+                    for(int j=base+1;j<next;++j) {
+                        auto& maskLayer=layers[j];
+                        if(maskLayer.visible && maskLayer.opacity)
+                            group=compositePixel(scale(row(j)[x],maskLayer.opacity),group,maskLayer.mode,true);
+                    }
+                    dst[x]=compositePixel(scale(group,layer.opacity),dst[x],layer.mode);
                 }
             }
         }
         return b;
+    }
+    void applyPixels(const vector<U>& source,Box region) {
+        if(source.size()!=count() || region.empty())return;
+        begin();
+        auto& pixels=current().pixels;
+        for(int y=region.t;y<region.b;++y)for(int x=region.l;x<region.r;++x) {
+            int i=y*w+x;
+            if(pixels[i]!=source[i]) {
+                capture(x/tile,y/tile);
+                pixels[i]=source[i];
+            }
+        }
+        dirty.add(region);commit();
     }
     void undo(bool back=true) {
         auto& a=back?undoStack:redoStack;
@@ -270,6 +332,12 @@ public:
         layers.insert(layers.begin()+active+1,std::move(layer)); active++;
         push(std::move(e)); dirty=all();
     }
+    void insertImage(vector<U>&& pixels) {
+        if(!room() || pixels.size()!=count())return;
+        Edit e;e.type=Edit::Insert;e.index=int(layers.size());e.other=active;
+        layers.push_back(Layer{std::move(pixels),nextId++});active=e.index;
+        push(std::move(e));dirty=all();
+    }
     void removeLayer() {
         if (layers.size()<=1) return;
         Edit e; e.type=Edit::Remove; e.index=active; e.layer=std::move(current());
@@ -282,10 +350,14 @@ public:
         Edit e; e.type=Edit::Swap; e.index=active; e.other=k;
         std::swap(current(),layers[k]); active=k; push(std::move(e)); dirty=all();
     }
-    void properties(int i, bool visible, int opacity, bool toggleLock=false) {
+    void properties(int i,bool visible,int opacity,bool toggleLock=false,bool toggleClip=false,Blend mode=Blend::Count) {
         auto& l=layers[i];
-        if (!toggleLock && l.visible==visible && l.opacity==opacity) return;
+        if(mode==Blend::Count)mode=l.mode;
+        if(!toggleLock && !toggleClip && mode==l.mode && l.visible==visible && l.opacity==opacity)return;
         Edit e; e.type=Edit::Properties; e.index=i;
+        e.layer.mode=l.mode;l.mode=mode;
+        e.layer.clipped=l.clipped;
+        if(toggleClip)l.clipped=!l.clipped;
         e.layer.alphaLock=l.alphaLock;
         if(toggleLock) l.alphaLock=!l.alphaLock;
         e.layer.visible=l.visible; e.layer.opacity=l.opacity;
@@ -325,8 +397,14 @@ public:
         }
         commit(); dirty=all();
     }
+    bool canMerge() const {
+        if(!active || !layers[active].visible || !layers[active-1].visible)return false;
+        if(layers[active].clipped)return !layers[active-1].clipped;
+        return layers[active].mode==Blend::Normal && layers[active-1].mode==Blend::Normal &&
+               !layers[active-1].clipped && (active+1==int(layers.size()) || !layers[active+1].clipped);
+    }
     void mergeDown() {
-        if (!active || !current().visible || !layers[active-1].visible) return;
+        if(!canMerge())return;
         --active; begin();
         auto& a=current(); auto& b=layers[active+1];
         // Baking both opacities also requires the lower opacity to be restored on undo.
@@ -335,9 +413,11 @@ public:
             int i=y*w+x;
             if (!a.pixels[i] && !b.pixels[i]) continue;
             capture(x/tile,y/tile);
-            a.pixels[i]=over(scale(b.pixels[i],b.opacity),scale(a.pixels[i],a.opacity));
+            if(b.clipped)a.pixels[i]=compositePixel(scale(b.pixels[i],b.opacity),a.pixels[i],b.mode,true);
+            else a.pixels[i]=over(scale(b.pixels[i],b.opacity),scale(a.pixels[i],a.opacity));
         }
-        a.opacity=255; pending.layer=std::move(b);
+        if(!b.clipped)a.opacity=255;
+        pending.layer=std::move(b);
         layers.erase(layers.begin()+active+1);
         push(std::move(pending)); editing=false; dirty=all();
     }
