@@ -4,6 +4,14 @@ Drawdrey is a standalone C++17 drawing app for x64 Windows 10 and 11. Run `Drawd
 
 [Download the Windows ZIP](https://github.com/CostaYannakis/Drawdrey/releases/latest/download/Drawdrey-Windows.zip)
 
+## Screenshots
+
+[![Drawdrey’s single toolbar above Afterglow, a sunset landscape with a sailboat on a mountain lake](docs/screenshots/canvas.png)](docs/screenshots/canvas.png)
+
+| Brushes and textures | Colour picker | Layers |
+| :---: | :---: | :---: |
+| [![Dry media brushes and ten sample strokes showing different textures](docs/screenshots/brushes.png)](docs/screenshots/brushes.png) | [![Choosing an orange shade for a citrus illustration](docs/screenshots/colour.png)](docs/screenshots/colour.png) | [![The seven layers of Afterglow, from the sky to the sailboat](docs/screenshots/layers.png)](docs/screenshots/layers.png) |
+
 ## Brushes and textures
 
 Tap the selected brush to open the brush library. Each brush remembers its own size for the session. Paper, Linen and Speckle change the surface of freehand strokes. None restores the brush's original texture. The previews reflect the selected texture.
