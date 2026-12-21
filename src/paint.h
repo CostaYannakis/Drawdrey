@@ -1,0 +1,432 @@
+#pragma once
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <deque>
+#include <string>
+#include <vector>
+#include <utility>
+#include <stdexcept>
+
+namespace paint {
+using U = uint32_t;
+using std::min;
+using std::max;
+using std::clamp;
+using std::vector;
+using std::wstring;
+constexpr int tile = 64, maxSide = 4096, maxLayers = 12;
+constexpr size_t maxPixels = 12u * 1024 * 1024, layerBudget = 48u * 1024 * 1024;
+constexpr float pi = 3.14159265f;
+inline int ir(float n) { return int(std::floor(n + .5f)); }
+inline int times(int x, int a) { return (x * a + 127) / 255; }
+inline U scale(U c, int a) {
+    return (U(times(c >> 24, a)) << 24) | (times((c >> 16) & 255, a) << 16)
+         | (times((c >> 8) & 255, a) << 8) | times(c & 255, a);
+}
+inline U over(U src, U dst) {
+    int a = src >> 24;
+    return a == 255 ? src : a == 0 ? dst : src + scale(dst, 255 - a);
+}
+struct Point {
+    float x = 0, y = 0, p = 1;
+    Point mix(Point b, float t) const { return {x+(b.x-x)*t, y+(b.y-y)*t, p+(b.p-p)*t}; }
+};
+struct Box {
+    int l = 0, t = 0, r = 0, b = 0;
+    bool empty() const { return r <= l || b <= t; }
+    void add(Box q) {
+        if (q.empty()) return;
+        if (empty()) *this = q;
+        else { l=min(l,q.l); t=min(t,q.t); r=max(r,q.r); b=max(b,q.b); }
+    }
+};
+enum class Brush { Ink, Pencil, Marker, Air, Paint, Charcoal, Chalk, Crayon, Pastel, Dry,
+                   Wash, Spray, Dots, Hatch, Chisel, Count };
+constexpr int brushCount=int(Brush::Count);
+enum class Grain { None, Paper, Linen, Speckle };
+enum class Shape { Line, Oval, Rect };
+struct Style {
+    Brush brush = Brush::Ink;
+    U color = 0x302c43;
+    float size = 12;
+    int alpha = 255;
+    bool erase = false;
+    Grain grain = Grain::None;
+};
+struct Layer {
+    vector<U> pixels;
+    int id = 1;
+    int opacity = 255;
+    bool visible = true;
+};
+struct Tile {
+    Box box;
+    vector<U> original;
+};
+struct Edit {
+    enum Type { Pixels, Insert, Remove, Swap, Properties, Merge, Paper } type = Pixels;
+    int index = 0, other = 0;
+    uint64_t state = 0;
+    vector<Tile> patches;
+    Layer layer;
+    size_t bytes() const {
+        size_t n = layer.pixels.size();
+        for (auto& s : patches) n += s.original.size();
+        return n*sizeof(U) + patches.size()*sizeof(Tile);
+    }
+};
+struct Picture {
+    int w = 0, h = 0, active = 0, nextId = 2;
+    bool white = true;
+    vector<Layer> layers;
+    size_t count() const { return size_t(w)*h; }
+    Box all() const { return {0,0,w,h}; }
+    bool room() const { return layers.size()<maxLayers && (layers.size()+1)*count()<=layerBudget; }
+    static bool valid(U w, U h, U n) {
+        return w && h && w<=maxSide && h<=maxSide && w*h<=maxPixels &&
+               n && n<=maxLayers && n*w*h<=layerBudget;
+    }
+    static Picture blank(int w, int h) {
+        if (!valid(w,h,1)) throw std::runtime_error("Invalid size");
+        Picture p; p.w=w; p.h=h;
+        p.layers.push_back(Layer{vector<U>(p.count())});
+        return p;
+    }
+};
+class Document : public Picture {
+    std::deque<Edit> undoStack, redoStack;
+    uint64_t serial = 1;
+    size_t memory = 0;
+    Edit pending;
+    vector<int> tileMap;
+    vector<uint8_t> mask;
+    int cols = 0;
+    bool editing = false;
+    void push(Edit e) {
+        e.state=state; state=++serial;
+        for (auto& f : redoStack) memory-=f.bytes();
+        redoStack.clear();
+        memory+=e.bytes();
+        undoStack.push_back(std::move(e));
+        while ((memory>128u*1024*1024 || undoStack.size()>160) && undoStack.size()>1) {
+            memory-=undoStack.front().bytes(); undoStack.pop_front();
+        }
+    }
+    void capture(int tx, int ty) {
+        int& key=tileMap[ty*cols+tx];
+        if (key>=0) return;
+        int x=tx*tile, y=ty*tile;
+        Box b{x,y,min(x+tile,w),min(y+tile,h)};
+        key=int(pending.patches.size());
+        Tile s{b,vector<U>(size_t(b.b-y)*tile)};
+        for (int j=y;j<b.b;++j) {
+            std::copy_n(current().pixels.data()+j*w+x,b.r-x,s.original.data()+(j-y)*tile);
+            std::fill_n(mask.data()+j*w+x,b.r-x,uint8_t(0));
+        }
+        pending.patches.push_back(std::move(s));
+    }
+    void exchange(Edit& e, bool back) {
+        int k=e.index;
+        if (e.type==Edit::Merge) std::swap(layers[k].opacity,e.other);
+        if (e.type==Edit::Pixels || e.type==Edit::Merge) {
+            for (auto& s:e.patches) {
+                auto b=s.box;
+                for (int j=b.t;j<b.b;++j) {
+                    U* row=layers[k].pixels.data()+j*w+b.l;
+                    std::swap_ranges(row,row+(b.r-b.l),s.original.data()+(j-b.t)*tile);
+                }
+                dirty.add(b);
+            }
+        }
+        if (e.type!=Edit::Pixels) dirty=all();
+        active=k;
+        if (e.type==Edit::Insert || e.type==Edit::Remove || e.type==Edit::Merge) {
+            int pos=k+int(e.type==Edit::Merge);
+            if ((e.type==Edit::Insert)==back) {
+                e.layer=std::move(layers[pos]); layers.erase(layers.begin()+pos);
+                active=e.type==Edit::Insert ? e.other : min(k,int(layers.size())-1);
+            } else {
+                layers.insert(layers.begin()+pos,std::move(e.layer)); active=pos;
+            }
+        } else if (e.type==Edit::Swap) {
+            std::swap(layers[k],layers[e.other]); active=back?k:e.other;
+        } else if (e.type==Edit::Properties) {
+            std::swap(layers[k].visible,e.layer.visible); std::swap(layers[k].opacity,e.layer.opacity);
+        } else if (e.type==Edit::Paper) white=!white;
+        std::swap(e.state,state);
+    }
+    static float texture(int x, int y) {
+        U s=U(x)*1597334677u+U(y)*3812015801u;
+        s=(s^(s>>16))*2246822519u;
+        return float((s^(s>>13))&255)/255;
+    }
+    // Grain stays fixed in canvas coordinates. Successive pointer samples cover the
+    // same fibres, so the texture survives slow strokes and high input rates.
+    static float tooth(int x,int y,Grain grain) {
+        switch(grain) {
+        case Grain::Paper:return .24f+.5f*texture(x,y)+.26f*texture(x/3,y/3);
+        case Grain::Linen:{
+            bool vertical=((x/6+y/6)&1)!=0;
+            int p=(vertical?x:y)%6;
+            return (.72f+.28f*texture(x,y))*(p==0?.23f:p==1?.61f:1.f);}
+        case Grain::Speckle:
+            return texture(x/2,y/2)<.27f || texture(x,y)<.14f ? 0.f:1.f;
+        default:return 1;
+        }
+    }
+    static float pigment(Brush brush,int x,int y,float d,float radius) {
+        float f=d/radius;
+        switch (brush) {
+        case Brush::Charcoal:
+            return clamp(1.45f-.94f*f+.6f*texture(x/6,y/6)-texture(x,y),0.f,1.f)*(.18f+.82f*texture(x/2,y/2));
+        case Brush::Chalk:
+            return clamp(1.45f-f+.4f*texture(x/5,y/5)-texture(x,y),0.f,1.f)*
+                   (texture(x/3,y/3)<.19f?0.f:.95f);
+        case Brush::Crayon:{
+            float grit=.53f*texture(x,y)+.47f*texture((x+y)/4,(x-y+4096)/3);
+            return clamp((grit-.24f-.17f*f)*4.9f,0.f,1.f);}
+        case Brush::Pastel:
+            return clamp(1.36f-f*f+.4f*texture(x/10,y/10),0.f,1.f)*(.48f+.48f*texture(x,y));
+        case Brush::Dry:{
+            // A bundle of uneven, discontinuous bristles.
+            int fibre=(x+3*y)/4;
+            float v=texture(fibre,19)+.26f*texture(x/24,y/8);
+            return v<.39f?0.f:clamp((v-.29f)*1.65f,0.f,1.f)*(.72f+.28f*texture(x,y));}
+        case Brush::Wash:{
+            float ripple=.5f+.5f*std::sin(x*.087f+std::sin(y*.15f))*std::cos(y*.073f+std::sin(x*.12f));
+            return (.22f+.15f*ripple+.05f*texture(x,y)+.18f*f*f)*clamp((1-f)*9,0.f,1.f);}
+        case Brush::Spray:{
+            float chance=.45f*(1-f)*(1-f);
+            return texture(x/2,y/2)<chance ? .72f+.28f*texture(x,y) :
+                (texture(x,y)<chance*.65f?.78f:0.f);}
+        case Brush::Dots:{
+            float a=float((x+(y/8%2)*5)%10)-4.5f,b=float(y%8)-3.5f;
+            return clamp(3.45f-f*1.25f-std::sqrt(a*a+b*b),0.f,1.f);}
+        case Brush::Hatch:
+            return ((x+y)%10<2 || ((x-y+4100)%10<2 && f<.76f))?1.f:0.f;
+        default:return 1.f;
+        }
+    }
+public:
+    Box dirty;
+    vector<U> merged;
+    uint64_t state=1;
+    Layer& current() { return layers[active]; }
+    bool canUndo() const { return !undoStack.empty(); }
+    bool canRedo() const { return !redoStack.empty(); }
+    void reset(Picture p) {
+        *this=Document();
+        static_cast<Picture&>(*this)=std::move(p);
+        cols=(w+tile-1)/tile;
+        tileMap.resize(cols*((h+tile-1)/tile),-1);
+        mask.resize(count()); merged.resize(count()); dirty=all();
+    }
+    Box composite() {
+        Box b=dirty;
+        if (b.empty()) return {};
+        dirty={};
+        for (int y=b.t;y<b.b;y++) {
+            U* dst=merged.data()+y*w;
+            std::fill(dst+b.l,dst+b.r,white?0xffffffffu:0u);
+            for (auto& layer:layers) {
+                if (!layer.visible || !layer.opacity) continue;
+                const U* src=layer.pixels.data()+y*w;
+                if (layer.opacity==255) {
+                    for (int x=b.l;x<b.r;x++) if (src[x]) dst[x]=over(src[x],dst[x]);
+                } else {
+                    for (int x=b.l;x<b.r;x++) if (src[x]) dst[x]=over(scale(src[x],layer.opacity),dst[x]);
+                }
+            }
+        }
+        return b;
+    }
+    void undo(bool back=true) {
+        auto& a=back?undoStack:redoStack;
+        auto& b=back?redoStack:undoStack;
+        if (a.empty()) return;
+        memory-=a.back().bytes();
+        exchange(a.back(),back);
+        memory+=a.back().bytes();
+        b.push_back(std::move(a.back())); a.pop_back();
+    }
+    void addLayer(bool duplicate=false) {
+        if (!room()) return;
+        Layer layer=duplicate ? current() : Layer{vector<U>(count())};
+        layer.id=nextId++; layer.visible=true;
+        Edit e; e.type=Edit::Insert; e.index=active+1; e.other=active;
+        layers.insert(layers.begin()+active+1,std::move(layer)); active++;
+        push(std::move(e)); dirty=all();
+    }
+    void removeLayer() {
+        if (layers.size()<=1) return;
+        Edit e; e.type=Edit::Remove; e.index=active; e.layer=std::move(current());
+        layers.erase(layers.begin()+active);
+        active=min(active,int(layers.size())-1); push(std::move(e)); dirty=all();
+    }
+    void reorder(int d) {
+        int k=active+d;
+        if (k<0 || k>=int(layers.size())) return;
+        Edit e; e.type=Edit::Swap; e.index=active; e.other=k;
+        std::swap(current(),layers[k]); active=k; push(std::move(e)); dirty=all();
+    }
+    void properties(int i, bool visible, int opacity) {
+        auto& l=layers[i];
+        if (l.visible==visible && l.opacity==opacity) return;
+        Edit e; e.type=Edit::Properties; e.index=i;
+        e.layer.visible=l.visible; e.layer.opacity=l.opacity;
+        l.visible=visible; l.opacity=opacity;
+        push(std::move(e)); dirty=all();
+    }
+    void paper() {
+        Edit e; e.type=Edit::Paper; e.index=active; white=!white;
+        push(std::move(e)); dirty=all();
+    }
+    void begin() {
+        pending={}; pending.index=active;
+        std::fill(tileMap.begin(),tileMap.end(),-1);
+        editing=true;
+    }
+    void previewReset() {
+        if (!editing) return;
+        for (auto& s:pending.patches) {
+            auto b=s.box;
+            for (int y=b.t;y<b.b;y++) {
+                std::copy_n(s.original.data()+(y-b.t)*tile,b.r-b.l,current().pixels.data()+y*w+b.l);
+                std::fill_n(mask.data()+y*w+b.l,b.r-b.l,uint8_t(0));
+            }
+            dirty.add(b);
+        }
+        begin();
+    }
+    void commit() {
+        if (editing && !pending.patches.empty()) push(std::move(pending));
+        editing=false;
+    }
+    void clear() {
+        begin();
+        for (int y=0;y<h;y++) for (int x=0;x<w;x++) {
+            U& c=current().pixels[y*w+x];
+            if (c) { capture(x/tile,y/tile); c=0; }
+        }
+        commit(); dirty=all();
+    }
+    void mergeDown() {
+        if (!active || !current().visible || !layers[active-1].visible) return;
+        --active; begin();
+        auto& a=current(); auto& b=layers[active+1];
+        // Baking both opacities also requires the lower opacity to be restored on undo.
+        pending.type=Edit::Merge; pending.other=a.opacity;
+        for (int y=0;y<h;y++) for (int x=0;x<w;x++) {
+            int i=y*w+x;
+            if (!a.pixels[i] && !b.pixels[i]) continue;
+            capture(x/tile,y/tile);
+            a.pixels[i]=over(scale(b.pixels[i],b.opacity),scale(a.pixels[i],a.opacity));
+        }
+        a.opacity=255; pending.layer=std::move(b);
+        layers.erase(layers.begin()+active+1);
+        push(std::move(pending)); editing=false; dirty=all();
+    }
+    // One mask per stroke keeps translucent ink even through overlapping input samples.
+    void segment(Point a, Point b, Style s) {
+        if (!editing) return;
+        float r0=max(.5f,s.size*.5f*a.p), r1=max(.5f,s.size*.5f*b.p);
+        float dx=b.x-a.x, dy=b.y-a.y, rr=max(r0,r1)+.8f;
+        if (min(std::abs(dx),std::abs(dy))>max(48.f,rr*2)) {
+            Point m=a.mix(b,.5f);
+            segment(a,m,s); segment(m,b,s); return;
+        }
+        // A narrow nib angled 45 degrees uses an elliptical distance metric.
+        bool chisel=s.brush==Brush::Chisel;
+        float vx=dx,vy=dy;
+        if(chisel) { vx+=5.f*(dx+dy);vy+=5.f*(dx+dy); }
+        float inv=1.f/max(.00001f,dx*vx+dy*vy);
+        Box q{max(0,int(min(a.x,b.x)-rr)),max(0,int(min(a.y,b.y)-rr)),
+              min(w,int(max(a.x,b.x)+rr)+1),min(h,int(max(a.y,b.y)+rr)+1)};
+        if (q.empty()) return;
+        dirty.add(q);
+        auto& px=current().pixels;
+        for (int y=q.t;y<q.b;y++) {
+            float by=y+.5f-a.y;
+            for (int x=q.l;x<q.r;x++) {
+                float bx=x+.5f-a.x;
+                float t=clamp((bx*vx+by*vy)*inv,0.f,1.f);
+                float u=bx-dx*t,v=by-dy*t, r=r0+(r1-r0)*t;
+                float d2=u*u+v*v;
+                if(chisel)d2+=5.f*(u+v)*(u+v);
+                if (d2>(r+.5f)*(r+.5f)) continue;
+                float d=std::sqrt(d2);
+                float coverage=min(1.f,r+.5f-d);
+                if (s.brush==Brush::Air) {
+                    float f=max(0.f,1-d2/(r*r));
+                    coverage*=f*f*.72f;
+                } else if (s.brush==Brush::Pencil) {
+                    coverage*=clamp(1.12f-d/r*.8f,0.f,1.f)*(.19f+.81f*texture(x,y));
+                } else if (s.brush==Brush::Paint) {
+                    coverage*=(.72f+.28f*texture(ir(d*1.6f),1))*(.87f+.13f*texture(x,y));
+                } else if (s.brush==Brush::Marker) coverage*=.62f;
+                else if (s.brush>=Brush::Charcoal) coverage*=pigment(s.brush,x,y,d,r);
+                if(s.grain!=Grain::None)coverage*=tooth(x,y,s.grain);
+                int alpha=ir(s.alpha*coverage);
+                if (alpha<=0) continue;
+                int k=(y/tile)*cols+x/tile, i=y*w+x;
+                if (tileMap[k]<0) capture(x/tile,y/tile);
+                if (mask[i]>=alpha) continue;
+                mask[i]=uint8_t(alpha);
+                U base=pending.patches[tileMap[k]].original[(y%tile)*tile+x%tile];
+                px[i]=s.erase ? scale(base,255-alpha) : over(scale(0xff000000u|s.color,alpha),base);
+            }
+        }
+    }
+    void shape(Point a, Point b, Style s, Shape kind) {
+        previewReset(); s.brush=Brush::Ink; s.grain=Grain::None; a.p=b.p=1.f;
+        if (kind==Shape::Line) { segment(a,b,s); return; }
+        if (kind==Shape::Rect) {
+            Point c{a.x,b.y}, d{b.x,a.y};
+            segment(a,c,s); segment(c,b,s); segment(b,d,s); segment(d,a,s); return;
+        }
+        float cx=(a.x+b.x)*.5f,cy=(a.y+b.y)*.5f,rx=b.x-cx,ry=b.y-cy;
+        int n=clamp(int(std::sqrt(max(std::abs(rx),std::abs(ry)))*6),24,512);
+        Point prev{b.x,cy};
+        for (int i=1;i<=n;i++) {
+            float t=i*2*pi/n;
+            Point p{cx+rx*std::cos(t),cy+ry*std::sin(t)};
+            segment(prev,p,s); prev=p;
+        }
+    }
+    // Match the visible picture so lines on other layers can contain the fill.
+    void fill(int x, int y, Style s) {
+        if (x<0 || y<0 || x>=w || y>=h) return;
+        composite(); begin();
+        U seed=merged[y*w+x], ink=scale(0xff000000|s.color,s.alpha);
+        vector<uint8_t> seen(count(),0);
+        vector<int> stack{y*w+x};
+        auto accepts=[&](int i) {
+            if (seen[i]) return false;
+            U c=merged[i];
+            if (c==seed) return true;
+            for (int shift=0;shift<32;shift+=8)
+                if (std::abs(int((seed>>shift)&255)-int((c>>shift)&255))>22) return false;
+            return true;
+        };
+        while (!stack.empty()) {
+            int i=stack.back(); stack.pop_back();
+            if (!accepts(i)) continue;
+            int row=(i/w)*w;
+            while (i>row && accepts(i-1)) --i;
+            bool up=false,down=false;
+            while (i<row+w && accepts(i)) {
+                seen[i]=1;
+                U& c=current().pixels[i]; U next=over(ink,c);
+                if (c!=next) { capture((i-row)/tile,(row/w)/tile); c=next; }
+                bool u=row>0 && accepts(i-w), d=row+w<w*h && accepts(i+w);
+                if (u && !up) stack.push_back(i-w);
+                if (d && !down) stack.push_back(i+w);
+                up=u; down=d; ++i;
+            }
+        }
+        commit(); dirty=all();
+    }
+};
+} // namespace paint

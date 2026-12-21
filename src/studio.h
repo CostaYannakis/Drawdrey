@@ -1,0 +1,421 @@
+#pragma once
+void App::drawPicture() {
+    rt->Clear(ColorF(0x343639));
+    shadow(paper,0,.6f);
+    if (!doc.white) {
+        if(!checker) {
+            U pixels[24*24];
+            for(int j=0;j<24;++j) for(int i=0;i<24;++i)
+                pixels[j*24+i]=((i<12)==(j<12))?0xffeae9ef:0xffffffff;
+            hr(rt->CreateBitmap(SizeU(24,24),pixels,24*4,BitmapProperties(PixelFormat(
+                DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED)),&checker));
+        }
+        ComPtr<ID2D1BitmapBrush> bg;
+        hr(rt->CreateBitmapBrush(checker.Get(),BitmapBrushProperties(D2D1_EXTEND_MODE_WRAP,D2D1_EXTEND_MODE_WRAP),&bg));
+        rt->FillRectangle(paper,bg.Get());
+    }
+    Box b=doc.composite();
+    if (!bitmap) {
+        hr(rt->CreateBitmap(SizeU(doc.w,doc.h),doc.merged.data(),doc.w*4,BitmapProperties(PixelFormat(
+            DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED)),&bitmap));
+    } else if (!b.empty()) {
+        D2D1_RECT_U q=RectU(b.l,b.t,b.r,b.b);
+        hr(bitmap->CopyFromMemory(&q,doc.merged.data()+b.t*doc.w+b.l,doc.w*4));
+    }
+    rt->DrawBitmap(bitmap.Get(),paper,1,magnification()*dpi>=4 ?
+                   D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR:D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+    edge(inset(paper,-.5f),0x131417,0,1,.65f);
+}
+
+void App::sample(R r,int type,U tint) {
+    U key=tint|(U(grain)<<24);
+    if (!samples[type] || sampleColor[type]!=key) {
+        samples[type].Reset(); sampleColor[type]=key;
+        Document preview; preview.reset(Picture::blank(384,96)); preview.white=false;
+        preview.begin();
+        constexpr float radii[]={25,17,37,52,30,36,41,32,36,36,48,55,47,44,39};
+        Style s{Brush(type),tint,radii[type],255,false,grain};
+        Point a{16,68,.1f};
+        for (int i=0;i<=180;i++) {
+            float t=i/180.f;
+            float wave=std::sin(2*pi*t);
+            Point p{16+352*t+28*wave,48+25*std::cos(3*pi*t+.3f),
+                .10f+std::pow(std::sin(t*pi),2.f)*.98f+.26f*std::sin(t*pi)};
+            if (i) preview.segment(a,p,s);
+            a=p;
+        }
+        preview.commit(); preview.composite();
+        hr(rt->CreateBitmap(SizeU(384,96),preview.merged.data(),384*4,BitmapProperties(PixelFormat(
+            DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED)),&samples[type]));
+    }
+    rt->DrawBitmap(samples[type].Get(),r);
+}
+void App::thumbnail(R r,int i) {
+    if (!thumbs[i]) {
+        U pixels[80*60];
+        auto& px=doc.layers[i].pixels;
+        float s=min(80.f/doc.w,60.f/doc.h);
+        for (int y=0;y<60;y++) for (int x=0;x<80;x++) {
+            int alpha=0,redSum=0,g=0,b=0;
+            for (int j=0;j<4;j++) for(int k=0;k<4;k++) {
+                int u=int((x-40+(k+.5f)*.25f)/s+doc.w*.5f);
+                int v=int((y-30+(j+.5f)*.25f)/s+doc.h*.5f);
+                if(u<0 || u>=doc.w || v<0 || v>=doc.h)continue;
+                U c=px[v*doc.w+u];
+                alpha+=c>>24;redSum+=(c>>16)&255;g+=(c>>8)&255;b+=c&255;
+            }
+            pixels[y*80+x]=(U(alpha/16)<<24)|(redSum/16<<16)|(g/16<<8)|b/16;
+        }
+        hr(rt->CreateBitmap(SizeU(80,60),pixels,80*4,BitmapProperties(PixelFormat(
+            DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED)),&thumbs[i]));
+    }
+    fill(r,white,4); rt->DrawBitmap(thumbs[i].Get(),r);edge(r,0xd9d4ea,4);
+}
+void App::header() {
+    R strip=rect(0,0,W,toolbarHeight);
+    fill(strip,chrome);hit(Cmd::Block,strip);
+    line(0,49.5f,W,49.5f,0x0d0f11);
+    auto divider=[&](float x){line(x+.5f,15,x+.5f,35,0x414348);};
+    auto group=[&](R q,Cmd id,Panel open) {
+        hit(id,q);
+        if(panel==open || hot.same(id))fill(inset(q,2),panel==open?soft:hoverBG,6);
+    };
+    bool showUpdate=updater.available;
+    float fileW=min(202.f,toolX-(showUpdate?230:151));
+    R file=rect(5,5,fileW,40);
+    group(file,Cmd::File,Panel::File);
+    logo(27,25,12);
+    if(fileW>96)text(name,rect(49,4,fileW-72,41),14,ink,600);
+    icon(Icon::Chevron,file.right-15,26,15,secondary,1.8f);
+    divider(file.right+7);
+    button(Cmd::Save,rect(file.right+12,5,40,40),Icon::Save,0,true,secondary,18);
+    button(Cmd::Undo,rect(file.right+54,5,40,40),Icon::Undo,0,doc.canUndo(),ink,20);
+    button(Cmd::Redo,rect(file.right+94,5,40,40),Icon::Redo,0,doc.canRedo(),ink,20);
+    if(showUpdate) {
+        R r=rect(file.right+140,7,76,36);
+        hit(Cmd::Update,r);
+        fill(r,hot.same(Cmd::Update)?accent:highlight,6);
+        text(updater.downloading?L"Getting…":L"Update",r,13,chrome,600,Center);
+    }
+    for (int i=0;i<6;++i) {
+        R r=rect(toolX+42*i,5,40,40);hit(Cmd::Tool,r,i);
+        bool active=int(tool)==i;
+        if(active || hot.same(Cmd::Tool,i))fill(inset(r,1),active?soft:hoverBG,7);
+        icon(tools[i],mx(r),25,20,active?accent:0xd2d5d9,1.7f);
+        if(i==0 || i==4) {
+            float x=r.right-6;
+            line(x-3,38,x,35,active?highlight:faint,1.2f);
+        }
+    }
+    float pos=toolX+258;
+    divider(pos);
+    R control=rect(pos+9,5,154,40);
+    group(control,Cmd::Settings,Panel::Settings);
+    float x=control.left;
+    dot(x+16,25,clamp(3.f+std::sqrt(diameter())*.48f,3.f,8.f),ink);
+    text(to_wstring(ir(diameter()))+L" px",rect(x+29,4,51,41),13,ink,500);
+    icon(Icon::Opacity,x+92,25,17,secondary,1.8f);
+    text(to_wstring(strength())+L"%",rect(x+106,4,46,41),13,ink,500);
+    R z=rect(W-263,5,80,40);
+    group(z,Cmd::Zoom,Panel::Zoom);
+    text(to_wstring(ir(magnification()*dpi*100))+L"%",rect(z.left+1,4,55,41),13,secondary,500,Right);
+    icon(Icon::Chevron,z.right-12,25,14,secondary);
+    divider(W-172);
+    R layer=rect(W-163,5,40,40);
+    group(layer,Cmd::Layers,Panel::Layers);
+    icon(Icon::Layers,mx(layer),25,20,panel==Panel::Layers?accent:ink,1.7f);
+    R tint=rect(W-120,5,40,40);group(tint,Cmd::Color,Panel::Color);
+    dot(mx(tint),25,10.2f,chosen);
+    ring(mx(tint),25,11.6f,ink,1.6f);
+    divider(W-69);
+    button(Cmd::Focus,rect(W-55,5,44,40),Icon::Focus,0,true,secondary,18);
+}
+
+void App::hint() {
+    if (!tooltip || panel!=Panel::None || mode!=Idle || focus) return;
+    wstring label;
+    switch(hot.id) {
+    case Cmd::Tool:
+        label=toolName[hot.value];
+        if (hot.value==0 || hot.value==4)label+=L"  ·  Tap again for options";
+        break;
+    case Cmd::File:label=L"File, export and help";break;
+    case Cmd::Save:label=L"Save  ·  Ctrl S";break;
+    case Cmd::Update:label=L"Install latest build";break;
+    case Cmd::Undo:label=L"Undo  ·  Ctrl Z";break;
+    case Cmd::Redo:label=L"Redo  ·  Ctrl Y";break;
+    case Cmd::Layers:label=L"Layers";break;
+    case Cmd::Settings:label=L"Size and opacity";break;
+    case Cmd::Color:label=L"Colour";break;
+    case Cmd::Zoom:label=L"Zoom and fit";break;
+    case Cmd::Focus:label=L"Focus  ·  Tab";break;
+    default:return;
+    }
+    float w=label.size()*6.5f+24;
+    R r=rect(clamp(mx(hot.box)-w/2,6.f,W-w-6),56,w,29);
+    fill(r,chrome,5,.97f);text(label,r,12,ink,500,Center);
+}
+
+void App::slider(float x,float y,float w,Cmd id,const wstring& label,const wstring& number,float t) {
+    text(label,rect(x,y,w-64,24),14,ink,500);
+    text(number,rect(x+w-80,y,80,24),14,secondary,500,Right);
+    float r=x+w; y+=41;
+    hit(id,rect(x-10,y-17,w+20,35));
+    line(x,y,r,y,0x505358,4);
+    float v=x+w*clamp(t,0.f,1.f);
+    line(x,y,v,y,highlight,4);
+    dot(v,y,7,ink);
+}
+void App::layers() {
+    if (thumbState!=doc.state) {
+        for (auto& t:thumbs) t.Reset();
+        thumbState=doc.state;
+    }
+    pane(layerCard);
+    float x=layerCard.left,y=layerCard.top;
+    icon(Icon::Layers,x+29,y+28,21,secondary);
+    text(L"Layers",rect(x+49,y,120,55),17,ink,700);
+    R add=rect(x+188,y+10,36,36);
+    fill(add,hot.same(Cmd::Add)?0x34514e:soft,11);
+    hit(Cmd::Add,add);icon(Icon::Plus,mx(add),my(add),20,accent,2.2f);
+    y+=55;
+    for(int j=0;j<rows;++j) {
+        int i=int(doc.layers.size())-1-j-first;
+        if(i<0) break;
+        R row=rect(x+9,y,216,53);
+        bool on=doc.active==i;
+        if(on || hot.same(Cmd::Layer,i))fill(row,on?soft:hoverBG,6);
+        hit(Cmd::Layer,row,i);
+        auto& l=doc.layers[i];
+        button(Cmd::Visibility,rect(x+10,y+5,38,43),l.visible?Icon::Eye:Icon::Hidden,i,true,on?accent:secondary,20);
+        thumbnail(rect(x+51,y+12,39,29),i);
+        text(L"Layer "+to_wstring(l.id),rect(x+101,y+(l.opacity<255?5:0),88,l.opacity<255?24.f:52.f),
+             14,on?accent:ink,600);
+        if(l.opacity<255)text(to_wstring(ir(l.opacity/2.55f))+L"%",rect(x+101,y+26,85,20),12,secondary);
+        button(Cmd::More,rect(x+185,y+5,38,43),Icon::Dots,i,true,on?accent:secondary,20);
+        y+=56;
+    }
+    if (int(doc.layers.size())>rows) {
+        button(Cmd::Scroll,rect(x+20,y,50,33),Icon::Up,-1,first>0);
+        text(to_wstring(first+1)+L" – "+to_wstring(first+rows)+L" / "+to_wstring(doc.layers.size()),
+            rect(x+65,y,104,33),13,secondary,600,Center);
+        button(Cmd::Scroll,rect(x+164,y,50,33),Icon::Down,1,first+rows<int(doc.layers.size()));
+        y+=34;
+    }
+    R paperRow=rect(x+10,y,214,43);
+    if (hot.same(Cmd::Paper)) fill(paperRow,hoverBG,6);
+    hit(Cmd::Paper,paperRow);
+    icon(doc.white?Icon::Eye:Icon::Hidden,x+29,y+21,20,secondary);
+    text(doc.white?L"Paper":L"Transparent",rect(x+51,y,143,42),14,secondary,500);
+    R chip=rect(x+187,y+10,24,22);fill(chip,white,5);
+    if (!doc.white) {
+        fill(rect(chip.left,chip.top,12,11),border,2); fill(rect(mx(chip),my(chip),12,11),border,2);
+    }
+    edge(chip,border,5);
+}
+void App::popup() {
+    bool middle=panel==Panel::New || panel==Panel::Help;
+    float x=toolX,y=58,w=270,h=0;
+    switch(panel) {
+        case Panel::File:x=8;h=367;break;
+        case Panel::New:w=340;h=380;break;
+        case Panel::Brushes:w=330;h=475;break;
+        case Panel::Color:w=295;x=W-w-10;h=422;break;
+        case Panel::Shapes:x+=166;h=217;break;
+        case Panel::Layer:h=416;x=W-w-10;break;
+        case Panel::Layers:menu=layerCard;layers();return;
+        case Panel::Zoom:w=225;x=W-335;h=218;break;
+        case Panel::Settings:x+=209;h=182;break;
+        case Panel::Help:w=480;h=500;break;
+        default:return;
+    }
+    if (middle) {
+        fill(rect(0,0,W,H),0x090b0e,0,.36f);
+        x=(W-w)/2;y=(H-h)/2;
+    }
+    menu=rect(x,y,w,h);
+    pane(menu);
+    auto heading=[&](wstring label) {
+        text(label,rect(x+21,y+9,w-66,40),18,ink,700);
+        button(Cmd::Close,rect(x+w-47,y+10,36,36),Icon::Close,0,true,secondary,18);
+    };
+    float row=y+12;
+    auto item=[&](Cmd id,Icon glyph,const wstring& label,const wstring& hint=L"",bool enabled=true,
+                  int index=0,bool danger=false) {
+        R r=rect(x+10,row,w-20,48);
+        if(enabled) {
+            hit(id,r,index);
+            if(hot.same(id,index))fill(r,hoverBG,6);
+        }
+        U c=enabled?(danger?red:ink):0x72767b;
+        icon(glyph,x+33,row+24,20,c);
+        text(label,rect(x+56,row,w-76,48),15,c,600);
+        if (!hint.empty()) text(hint,rect(x+w-108,row,83,48),13,secondary,500,Right);
+        row+=49;
+    };
+    auto toggle=[&](Cmd id,const wchar_t* label,bool on) {
+        R r=rect(x+10,row,w-20,42);hit(id,r);
+        if(hot.same(id))fill(r,hoverBG,10);
+        text(label,rect(x+20,row,w-85,42),14,ink,600);
+        fill(rect(x+w-59,row+10,38,22),on?highlight:0x505357,11);
+        dot(x+w-(on?32:48),row+21,8,white);
+        row+=43;
+    };
+    switch(panel) {
+    case Panel::File:
+        item(Cmd::New,Icon::NewFile,L"New canvas",L"Ctrl N");
+        item(Cmd::Open,Icon::Open,L"Open",L"Ctrl O");
+        item(Cmd::Save,Icon::Save,L"Save",L"Ctrl S");
+        item(Cmd::SaveAs,Icon::Copy,L"Save as…",L"Ctrl Shift S");
+        item(Cmd::Export,Icon::Export,L"Export PNG",L"Ctrl E");
+        item(Cmd::Help,Icon::Help,L"Help and preferences",L"F1");
+        item(Cmd::Update,Icon::Down,updater.downloading?L"Downloading…":
+            updater.busy()?L"Checking…":updater.available?L"Install update":L"Check for updates",
+            L"B"+to_wstring(updates::installed));
+        break;
+    case Panel::Settings:{
+        text(tool==Tool::Brush?brushName[brush]:toolName[int(tool)],rect(x+18,y+8,w-80,32),15,ink,600);
+        if(tool==Tool::Brush || tool==Tool::Shapes) {
+            R choose=rect(x+10,y+4,w-60,40);
+            hit(tool==Tool::Brush?Cmd::Brushes:Cmd::Shapes,choose);
+            icon(Icon::Chevron,choose.right-16,y+25,15,secondary);
+        }
+        button(Cmd::Close,rect(x+w-45,y+6,36,36),Icon::Close,0,true,secondary,17);
+        slider(x+21,y+48,w-42,Cmd::Size,L"Size",to_wstring(ir(diameter()))+L" px",std::sqrt((diameter()-1)/199));
+        slider(x+21,y+111,w-42,Cmd::Opacity,L"Opacity",to_wstring(strength())+L"%",strength()/100.f);
+        break;}
+    case Panel::Zoom:
+        item(Cmd::Fit,Icon::Fit,L"Fit canvas",L"0");
+        item(Cmd::Actual,Icon::Rect,L"Actual size",L"100%");
+        item(Cmd::ZoomIn,Icon::Plus,L"Zoom in");
+        item(Cmd::ZoomOut,Icon::Minus,L"Zoom out");break;
+    case Panel::New:
+        heading(L"New canvas");row=y+55;
+        for(int i=0;i<6;i++) {
+            R r=rect(x+9,row,w-18,52);hit(Cmd::NewSize,r,i);
+            if(hot.same(Cmd::NewSize,i))fill(r,hoverBG,6);
+            auto [a,b]=pageSize(i);
+            float scale=27.f/max(a,b);
+            edge(rect(x+37-a*.5f*scale,row+26-b*.5f*scale,a*scale,b*scale),i?secondary:highlight,1,1.5f);
+            text(sizes[i],rect(x+68,row,w-190,52),14,i?ink:accent,500);
+            text(to_wstring(a)+L" × "+to_wstring(b),rect(x+w-141,row,118,52),13,secondary,500,Right);
+            row+=52;
+        }
+        break;
+    case Panel::Brushes:{
+        heading(L"Brushes");row=y+54;
+        auto tabs=[&](Cmd id,std::initializer_list<const wchar_t*> labels,int index) {
+            float step=(w-24)/labels.size();
+            int j=0;
+            for(auto label:labels) {
+                R r=rect(x+12+j*step,row,step,36);hit(id,r,j);
+                fill(inset(r,1),index==j?soft:hot.same(id,j)?hoverBG:chrome,5);
+                text(label,r,13,index==j?accent:secondary,600,Center);++j;
+            }
+            row+=41;
+        };
+        tabs(Cmd::BrushGroup,{L"Essentials",L"Dry media",L"Effects"},groupIndex);
+        for (int i=groupIndex*5;i<groupIndex*5+5;i++) {
+            R r=rect(x+11,row,w-22,43); hit(Cmd::Brush,r,i);
+            if (i==brush || hot.same(Cmd::Brush,i)) fill(r,i==brush?soft:hoverBG,6);
+            text(brushName[i],rect(x+23,row,109,43),14,i==brush?accent:ink,600);
+            sample(rect(x+135,row+2,171,39),i,i==brush?accent:ink);
+            row+=44;
+        }
+        text(L"Texture",rect(x+19,row,120,26),13,secondary,600);
+        row+=27;
+        tabs(Cmd::Texture,{L"None",L"Paper",L"Linen",L"Speckle"},int(grain));
+        toggle(Cmd::Pressure,L"Pen pressure",pressure);
+        toggle(Cmd::Smooth,L"Smooth strokes",smooth);break;}
+    case Panel::Shapes:
+        heading(L"Shapes");row=y+56;
+        item(Cmd::Shape,Icon::Line,L"Line",L"",true,0);
+        item(Cmd::Shape,Icon::Oval,L"Ellipse",L"",true,1);
+        item(Cmd::Shape,Icon::Rect,L"Rectangle",L"",true,2);break;
+    case Panel::Layer:
+        heading(L"Layer "+to_wstring(doc.current().id));
+        slider(x+22,y+60,w-44,Cmd::LayerOpacity,L"Opacity",to_wstring(ir(doc.current().opacity/2.55f))+L"%",
+               doc.current().opacity/255.f);
+        row=y+111;
+        item(Cmd::Up,Icon::Up,L"Move up",L"",doc.active+1<int(doc.layers.size()));
+        item(Cmd::Down,Icon::Down,L"Move down",L"",doc.active>0);
+        item(Cmd::Duplicate,Icon::Copy,L"Duplicate",L"",doc.room());
+        item(Cmd::Merge,Icon::Merge,L"Merge down",L"",doc.active && doc.current().visible && doc.layers[doc.active-1].visible);
+        item(Cmd::Clear,Icon::Clear,L"Clear layer");
+        item(Cmd::Delete,Icon::Delete,L"Delete layer",L"",doc.layers.size()>1,0,true);break;
+    case Panel::Color:{
+        heading(L"Colour");
+        dot(x+115,y+29,12,chosen);ring(x+115,y+29,12,border);
+        wchar_t hex[16]; swprintf_s(hex,L"#%06X",chosen);
+        text(hex,rect(x+139,y+9,102,40),14,secondary,600);
+        svBox=rect(x+20,y+61,w-40,190);hit(Cmd::SV,svBox);
+        gradient(svBox,white,hsv(hue,1,1));gradient(svBox,0,0,true,0);
+        edge(svBox,ink,2,1,.09f);
+        hueBox=rect(x+20,y+275,w-40,21);hit(Cmd::Hue,inset(hueBox,-7));
+        for(int i=0;i<6;i++) gradient(rect(hueBox.left+i*width(hueBox)/6,hueBox.top,width(hueBox)/6+.5f,21),
+            hsv(i/6.f,1,1),hsv((i+1)/6.f,1,1));
+        for (P p:{P{svBox.left+saturation*width(svBox),svBox.top+(1-value)*height(svBox)},
+                  P{hueBox.left+hue*width(hueBox),my(hueBox)}}) {
+            ring(p.x,p.y,8,ink,4,.45f);ring(p.x,p.y,8,white,2.6f);
+        }
+        line(x+19,y+313,x+w-19,y+313,border);
+        for(int i=0;i<12;i++) {
+            float cx=x+40+43*(i%6),cy=y+342+43*(i/6);
+            hit(Cmd::Swatch,rect(cx-21,cy-21,42,42),i);
+            dot(cx,cy,13,palette[i]);ring(cx,cy,13,white,1,.12f);
+            if(palette[i]==chosen || hot.same(Cmd::Swatch,i))ring(cx,cy,16,ink,1.5f);
+        }
+        break;}
+    case Panel::Help:{
+        heading(L"Drawing tips");
+        auto tip=[&](float yy,const wchar_t* label,const wchar_t* desc) {
+            text(label,rect(x+23,y+yy,132,32),14,ink,600);
+            text(desc,rect(x+151,y+yy,w-162,32),14,secondary,500);
+        };
+        tip(59,L"Brushes",L"Tap the active brush to choose a tip.");
+        tip(94,L"Pen",L"Press harder for a wider stroke.");
+        tip(129,L"Move",L"Drag with a finger, Pan, or Space + drag.");
+        tip(164,L"Zoom",L"Pinch, scroll or tap the zoom percentage.");
+        tip(199,L"Colours",L"Tap the colour circle in the toolbar.");
+        tip(234,L"Layers",L"Tap ••• for options. Hide Paper for PNG.");
+        tip(269,L"Save",L"Keep your layers in a .drawdrey file.");
+        tip(304,L"Export",L"Choose Export PNG in the file menu.");
+        tip(339,L"Shortcuts",L"B brush    E eraser    Ctrl Z undo    Tab focus");
+        line(x+24,y+384,x+w-24,y+384,border);
+        row=y+391;
+        toggle(Cmd::Touch,L"Draw with a finger",touchDraw);
+        toggle(Cmd::Mirror,L"Mirror drawing across the middle",mirror);
+        break;}
+    default:break;
+    }
+}
+
+void App::scene() {
+    layout(); hits.clear();
+    drawPicture();
+    if (mirror) {
+        float x=mx(paper);
+        line(x,paper.top,x,paper.bottom,highlight,1.2f,.45f);
+    }
+    if (!focus) header();
+    else {
+        R back=rect(W-48,5,42,42);
+        hit(Cmd::Block,back);
+        fill(inset(back,4),chrome,6,hot.same(Cmd::Focus)?.95f:.55f);
+        button(Cmd::Focus,back,Icon::Close,0,true,ink,16);
+    }
+    popup();hint();
+    if (GetTickCount64()<noticeUntil) {
+        float w=min(515.f,notice.size()*8.1f+58);
+        R q=rect(mx(work)-w/2,focus?16.f:64.f,w,42);
+        fill(q,chrome,7,.94f);
+        text(notice,inset(q,6),14,white,600,Center);
+    }
+    if (hoverCanvas && panel==Panel::None && !space && (mode==Idle || mode==Stroke || mode==Slider)
+        && (tool==Tool::Brush || tool==Tool::Erase || reverse) && !testing) {
+        float r=(reverse?eraserSize:diameter())*.5f*magnification()*(mode==Stroke?raw.p:1);
+        if (r>2) {
+            ring(pointerX,pointerY,r,white,2,.84f);ring(pointerX,pointerY,r,chrome,1,.85f);
+        }
+    }
+}

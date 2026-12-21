@@ -1,0 +1,52 @@
+Drawdrey 1.2
+============
+
+Open Drawdrey.exe and draw with a pen or mouse. A new canvas fits your
+window. For a fixed size, tap the drawing name and choose New canvas.
+
+The toolbar
+-----------
+Hover over an icon to see its name. The six tools in the middle are Brush,
+Eraser, Fill, Picker, Shapes and Pan. Tap Brush or Shapes again to see the
+available tips or shapes. Tap the pixel size or opacity to adjust both.
+
+Tap the active brush to choose Essentials, Dry media or Effects. Try
+charcoal on paper, oil pastel on linen or a speckled wash. The texture
+setting applies to freehand strokes until you choose None. Tap the brush
+you want to return to the drawing.
+
+Tap the circle near the top right to choose a colour. The stacked sheets
+beside it open Layers. Tap + to add a layer or the three dots to edit it.
+
+With a Windows Ink pressure pen, press harder for a wider stroke.
+Tap the left curved arrow to undo and the right arrow to redo.
+
+Make space
+----------
+Drag one finger to pan. Pinch or use the mouse wheel to zoom.
+Tap the zoom percentage and choose Fit canvas to see the whole drawing.
+Tap the far-right corners icon or press Tab to hide the toolbar.
+Tap X or press Tab to bring it back.
+
+Save and share
+--------------
+Tap the save icon or press Ctrl+S to keep all your layers in a .drawdrey file.
+Tap the drawing name to open a file, save a copy, or export a PNG.
+To export a transparent PNG, hide Paper in Layers first.
+
+Save regularly. If your first Drawdrey window closes unexpectedly, open
+Drawdrey again and accept the recovery prompt if it appears.
+
+For finger painting or mirror drawing, open Help and preferences from
+the drawing name menu or press F1.
+
+Updates
+-------
+Drawdrey checks GitHub for tested builds at startup and every 30 minutes.
+You can also tap the drawing name and choose Check for updates.
+When Update appears, tap it to download the new version, then confirm
+the restart. Save any open drawing when prompted. Cancelling keeps the
+current version running.
+
+Private updates require GitHub CLI signed in with access to the Drawdrey
+repository. Drawing and saving work offline.

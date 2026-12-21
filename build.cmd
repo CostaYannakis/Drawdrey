@@ -1,0 +1,21 @@
+@echo off
+setlocal
+cd /d "%~dp0"
+if not exist ".build\c\um\x64\User32.Lib" (
+ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0sdk.ps1"
+ if errorlevel 1 exit /b 1
+)
+for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSPATH=%%i"
+if not defined VSPATH (echo MSVC C++ Build Tools are required. & exit /b 1)
+set /p VCT=<"%VSPATH%\VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt"
+set "VC=%VSPATH%\VC\Tools\MSVC\%VCT%"
+set "SDK=%CD%\.build\c"
+set "INC=%SDK%\Include\10.0.22621.0"
+set "PATH=%VC%\bin\Hostx64\x64;%SDK%\bin\10.0.22621.0\x64;%PATH%"
+set "INCLUDE=%VC%\include;%INC%\ucrt;%INC%\shared;%INC%\um;%INC%\winrt"
+set "LIB=%VC%\lib\x64;%SDK%\ucrt\x64;%SDK%\um\x64"
+rc.exe /nologo /fo.build\drawdrey.res src\drawdrey.rc || exit /b 1
+set "PROGRAM=Drawdrey.exe"
+if /i "%~1"=="stage" set "PROGRAM=.build\Drawdrey.exe"
+if not defined DRAWDREY_BUILD set "DRAWDREY_BUILD=0"
+cl.exe /nologo /DDRAWDREY_BUILD=%DRAWDREY_BUILD% /utf-8 /std:c++17 /permissive- /W4 /EHsc /O2 /MT /DNDEBUG /DUNICODE /D_UNICODE /Fo.build\main.obj /Fe"%PROGRAM%" src\main.cpp .build\drawdrey.res /link /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /OPT:REF /OPT:ICF user32.lib gdi32.lib ole32.lib d2d1.lib dwrite.lib windowscodecs.lib comdlg32.lib shell32.lib uuid.lib dwmapi.lib bcrypt.lib || exit /b 1

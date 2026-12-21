@@ -1,0 +1,13 @@
+.build/
+*.exe
+*.zip
+tests/output/
+*.drawdrey
+*.obj
+*.pdb
+*.key
+*.pfx
+*.tmp
+*.dpapi
+.env*
+.vs/
