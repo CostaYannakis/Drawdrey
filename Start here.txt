@@ -1,5 +1,5 @@
-Drawdrey 1.2
-============
+Drawdrey 1.2.1
+==============
 
 Open Drawdrey.exe and draw with a pen or mouse. A new canvas fits your
 window. For a fixed size, tap the drawing name and choose New canvas.
@@ -48,5 +48,5 @@ When Update appears, tap it to download the new version, then confirm
 the restart. Save any open drawing when prompted. Cancelling keeps the
 current version running.
 
-Private updates require GitHub CLI signed in with access to the Drawdrey
-repository. Drawing and saving work offline.
+Updates download directly from GitHub without a login or extra software.
+Drawing and saving work offline.

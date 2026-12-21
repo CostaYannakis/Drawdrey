@@ -1,6 +1,7 @@
 #pragma once
 #include "files.h"
 #include <bcrypt.h>
+#include <winhttp.h>
 #include <memory>
 
 #ifndef DRAWDREY_BUILD
@@ -55,71 +56,53 @@ inline Bytes read(const wstring& file,DWORD maxSize) {
     Bytes data(static_cast<size_t>(length.QuadPart));f.read(data.data(),DWORD(data.size()));
     return data;
 }
-inline wstring folder(REFKNOWNFOLDERID id) {
-    PWSTR path=nullptr;
-    if(FAILED(SHGetKnownFolderPath(id,0,nullptr,&path)))return {};
-    wstring result=path;CoTaskMemFree(path);return result;
-}
-// Only use explicit installation locations. Never look for gh.exe beside the artwork.
-inline wstring githubCli() {
-    auto local=folder(FOLDERID_LocalAppData);
-    for(const auto& file:{folder(FOLDERID_ProgramFiles)+L"\\GitHub CLI\\gh.exe",
-            local+L"\\Programs\\GitHub CLI\\gh.exe",local+L"\\Microsoft\\WinGet\\Links\\gh.exe",
-            folder(FOLDERID_Profile)+L"\\scoop\\apps\\gh\\current\\bin\\gh.exe"}) {
-        if(files::exists(file))return file;
-    }
-    wstring base=folder(FOLDERID_Profile)+L"\\.local\\tools\\";
-    WIN32_FIND_DATAW data{};
-    HANDLE find=FindFirstFileW((base+L"github-cli-*").c_str(),&data);
-    wstring best;
-    if(find!=INVALID_HANDLE_VALUE){
-        do {
-            wstring path=base+data.cFileName+L"\\bin\\gh.exe";
-            if(path>best && files::exists(path))best=path;
-        } while(FindNextFileW(find,&data));
-        FindClose(find);
-    }
-    return best;
-}
-
-struct Scratch {
-    wstring dir,path;
-    Scratch() {
-        GUID guid{};files::hr(CoCreateGuid(&guid));
-        wchar_t name[50]={};StringFromGUID2(guid,name,50);
-        auto local=folder(FOLDERID_LocalAppData);
-        files::check(!local.empty());
-        dir=local+L"\\Drawdrey-"+name;
-        path=dir+L"\\asset";
-        files::check(CreateDirectoryW(dir.c_str(),nullptr)!=FALSE);
-    }
-    ~Scratch(){DeleteFileW(path.c_str());RemoveDirectoryW(dir.c_str());}
-};
-enum class Result { Waiting, Available, Current, NoCli, Network, Invalid, Ready };
+enum class Result { Waiting, Available, Current, Network, Invalid, Ready };
 struct Failure {Result code;};
-// Use the user's existing GitHub CLI login. No access token passes through Drawdrey.
+struct HttpCloser {
+    void operator()(HINTERNET handle) const noexcept { WinHttpCloseHandle(handle); }
+};
+using HttpHandle=std::unique_ptr<void,HttpCloser>;
+inline void requireHttp(bool ok) {
+    if(!ok)throw Failure{Result::Network};
+}
+// GitHub redirects release assets to HTTPS download hosts. Only the signed
+// build number controls the executable URL. No login, cookies or local files.
 inline Bytes fetch(U build,const std::atomic<bool>& stop) {
-    auto cli=githubCli();
-    if(cli.empty())throw Failure{Result::NoCli};
-    Scratch temp;
-    wstring cmd=L"\""+cli+L"\" release download ";
-    if(build)cmd+=L"build-"+std::to_wstring(build)+L" ";
-    cmd+=L"--repo github.com/CostaYannakis/Drawdrey --pattern ";
-    cmd+=build?L"Drawdrey.exe":L"Drawdrey.update";
-    cmd+=L" --output asset";
-    STARTUPINFOW si{sizeof(si)};PROCESS_INFORMATION child{};
-    if(!CreateProcessW(cli.c_str(),cmd.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,
-                       nullptr,temp.dir.c_str(),&si,&child))throw Failure{Result::NoCli};
-    CloseHandle(child.hThread);
-    auto deadline=GetTickCount64()+(build?90000:25000);
-    DWORD result=WAIT_TIMEOUT;
-    while(!stop && GetTickCount64()<deadline && (result=WaitForSingleObject(child.hProcess,100))==WAIT_TIMEOUT) {}
-    DWORD code=1;
-    if(result==WAIT_OBJECT_0)GetExitCodeProcess(child.hProcess,&code);
-    else {TerminateProcess(child.hProcess,1);WaitForSingleObject(child.hProcess,1000);}
-    CloseHandle(child.hProcess);
-    if(code || stop)throw Failure{Result::Network};
-    return read(temp.path,build?limit:104);
+    requireHttp(!stop);
+    wstring path=L"/CostaYannakis/Drawdrey/releases/";
+    if(build)path+=L"download/build-"+std::to_wstring(build)+L"/Drawdrey.exe";
+    else path+=L"latest/download/Drawdrey.update";
+    HttpHandle session(WinHttpOpen(L"Drawdrey/1.2.1",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                                   WINHTTP_NO_PROXY_NAME,WINHTTP_NO_PROXY_BYPASS,0));
+    requireHttp(session && WinHttpSetTimeouts(session.get(),4000,5000,5000,8000));
+    HttpHandle connection(WinHttpConnect(session.get(),L"github.com",INTERNET_DEFAULT_HTTPS_PORT,0));
+    requireHttp(connection && !stop);
+    HttpHandle request(WinHttpOpenRequest(connection.get(),L"GET",path.c_str(),nullptr,
+                                         WINHTTP_NO_REFERER,WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                         WINHTTP_FLAG_SECURE|WINHTTP_FLAG_REFRESH));
+    DWORD disable=WINHTTP_DISABLE_COOKIES|WINHTTP_DISABLE_AUTHENTICATION;
+    DWORD redirects=WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+    requireHttp(request && WinHttpSetOption(request.get(),WINHTTP_OPTION_DISABLE_FEATURE,&disable,sizeof(disable))
+                        && WinHttpSetOption(request.get(),WINHTTP_OPTION_REDIRECT_POLICY,&redirects,sizeof(redirects)));
+    requireHttp(!stop && WinHttpSendRequest(request.get(),WINHTTP_NO_ADDITIONAL_HEADERS,0,
+                                          WINHTTP_NO_REQUEST_DATA,0,0,0)
+                      && WinHttpReceiveResponse(request.get(),nullptr));
+    DWORD code=0,size=sizeof(code);
+    requireHttp(WinHttpQueryHeaders(request.get(),WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,
+                                   WINHTTP_HEADER_NAME_BY_INDEX,&code,&size,WINHTTP_NO_HEADER_INDEX) && code==200);
+    const DWORD maxBytes=build?limit:104;
+    const ULONGLONG deadline=GetTickCount64()+(build?90000:25000);
+    Bytes bytes;
+    std::array<BYTE,16384> chunk;
+    for(;;) {
+        DWORD n=0;
+        requireHttp(!stop && GetTickCount64()<deadline &&
+                    WinHttpReadData(request.get(),chunk.data(),DWORD(chunk.size()),&n));
+        if(!n)break;
+        files::check(n<=maxBytes-bytes.size());
+        bytes.insert(bytes.end(),chunk.data(),chunk.data()+n);
+    }
+    return bytes;
 }
 struct Client {
     std::atomic<bool> done{false}, stop{false};

@@ -378,8 +378,7 @@ void App::pollUpdates() {
         else {
             const wchar_t* message=state==Result::Invalid?
                 L"The release signature or file could not be verified. Nothing was installed.":
-                state==Result::NoCli?L"Install GitHub CLI and sign in with access to CostaYannakis/Drawdrey to get private updates.":
-                L"Could not reach the private release. Check the connection and GitHub CLI access to CostaYannakis/Drawdrey.";
+                L"Could not reach the Drawdrey release on GitHub. Check your connection and try again.";
             dialog=true;MessageBoxW(hwnd,message,L"Drawdrey update",MB_ICONWARNING);dialog=false;
         }
     }
