@@ -22,9 +22,23 @@ smudge strength. The eyedropper between them picks a colour. With a
 Windows Ink pressure pen, press harder for a wider stroke. Tap the
 pixel size in the top bar and choose Light if you prefer a light touch.
 
+Jelly brushes
+-------------
+Tap the active brush again, choose Jelly at the top, then pick a group.
+Glaze opens first. Try a bright pink or teal with Jelly gloss. Press
+harder for a fuller stroke. Tap with Dew drops for a single bead.
+
+For a soft illustration, sketch with Linework > Soft sketch. Use Colour
+> Solid fill for the base, build up Dewy paint, then add Air blush in
+Shading. Colour melt mixes the colour under the pen at the start of the
+stroke with the selected colour. Use Smudge to blend existing paint.
+
+Tap Highlights > Eye lights once for paired reflections. Try Sprinkles
+for tiny sparkles, crumbs, glossy hearts, bubbles and cut gems.
+
 Glossy anime brushes
 --------------------
-Tap the active brush again to see all 40 tips. Try these three sets.
+Tap the active brush again and choose Studio for the original 40 tips.
 
 Anime     Use G-pen for lashes, Cel shade for flat colour and Hair
           strands for fine lines. Lift the pen to taper the ends.

@@ -6,8 +6,15 @@ enum class Brush { Ink, Pencil, Marker, Air, Paint, Charcoal, Chalk, Crayon, Pas
                    Gloss, Shine, Lip, Glass, Silk,
                    Light, Glow, Star, Dust, Bokeh,
                    Gouache, Oil, Acrylic, Fan, Cloud,
-                   HB, Graphite, Conte, Felt, Sumi, Count };
+                   HB, Graphite, Conte, Felt, Sumi,
+                   Jelly, Syrup, ClearGel, Pearl, DewDrop,
+                   JellyLiner, SoftSketch, SugarPencil, Lash, Detail,
+                   Solid, DewPaint, Cream, TintWash, Puddle,
+                   AirBlush, Velvet, Melt, Veil, Rim,
+                   WetShine, LipGlints, EyeLight, GlossComb, Satin,
+                   Sugar, Crumbs, Hearts, Bubbles, Gems, Count };
 constexpr int brushCount=int(Brush::Count),groupSize=5;
+constexpr int jellyStart=int(Brush::Jelly),jellyGroup=jellyStart/groupSize;
 struct BrushInfo {
     const wchar_t* name;
     float diameter,preview;
@@ -20,9 +27,17 @@ constexpr BrushInfo brushInfo[]={
     {L"Glossy ink",44,39},{L"Hair shine",46,46},{L"Lip gloss",32,37},{L"Glass",68,49},{L"Silk ribbon",48,43},
     {L"Light pen",32,47},{L"Soft glow",108,64},{L"Star glints",60,51},{L"Fairy dust",90,63},{L"Bokeh",82,47},
     {L"Gouache",46,40},{L"Oil bristle",48,46},{L"Wet acrylic",42,40},{L"Fan brush",66,48},{L"Cloud wash",120,59},
-    {L"HB pencil",8,18},{L"6B graphite",21,31},{L"Conté",31,33},{L"Felt tip",20,27},{L"Sumi brush",34,41}
+    {L"HB pencil",8,18},{L"6B graphite",21,31},{L"Conté",31,33},{L"Felt tip",20,27},{L"Sumi brush",34,41},
+    {L"Jelly gloss",74,58},{L"Syrup",54,48},{L"Clear gel",80,57},{L"Pearl cream",62,53},{L"Dew drops",66,56},
+    {L"Jelly liner",14,24},{L"Soft sketch",10,21},{L"Sugar pencil",18,32},{L"Lash flick",18,31},{L"Detail nib",5,11},
+    {L"Solid fill",58,44},{L"Dewy paint",72,53},{L"Soft cream",46,46},{L"Tint wash",95,58},{L"Puddle wash",102,45},
+    {L"Air blush",122,70},{L"Velvet shade",85,55},{L"Colour melt",78,56},{L"Milk veil",110,62},{L"Rim light",36,43},
+    {L"Wet shine",17,32},{L"Lip glints",32,41},{L"Eye lights",42,46},{L"Gloss comb",42,44},{L"Satin glow",57,52},
+    {L"Sugar dust",90,61},{L"Crumbs",80,57},{L"Jelly hearts",64,54},{L"Bubbles",74,54},{L"Gem drops",44,52}
 };
-constexpr const wchar_t* brushGroups[]={L"Essentials",L"Dry media",L"Effects",L"Anime",L"Gloss",L"Light",L"Paint",L"Sketch"};
+constexpr const wchar_t* brushGroups[]={L"Essentials",L"Dry media",L"Effects",L"Anime",L"Gloss",L"Light",L"Paint",L"Sketch",
+    L"Glaze",L"Linework",L"Colour",L"Shading",L"Highlights",L"Sprinkles"};
+static_assert(jellyStart%groupSize==0);
 static_assert(sizeof(brushInfo)/sizeof(BrushInfo)==brushCount);
 static_assert(sizeof(brushGroups)/sizeof(*brushGroups)*groupSize==brushCount);
 
@@ -41,12 +56,25 @@ inline float clouds(int x,int y,int size) {
     u=u*u*(3-2*u);v=v*v*(3-2*v);
     return (1-v)*((1-u)*noise(i,j)+u*noise(i+1,j))+v*((1-u)*noise(i,j+1)+u*noise(i+1,j+1));
 }
-inline bool tapered(Brush b) {return b==Brush::GPen || b==Brush::Hair || b==Brush::Sumi;}
-inline bool pencil(Brush b) {return b==Brush::HB || b==Brush::Graphite || b==Brush::Conte;}
-inline bool stamps(Brush b) {return b==Brush::Star || b==Brush::Dust || b==Brush::Bokeh;}
+inline bool tapered(Brush b) {
+    return b==Brush::GPen || b==Brush::Hair || b==Brush::Sumi || (b>=Brush::JellyLiner && b<=Brush::Lash)
+        || b==Brush::DewPaint || b==Brush::AirBlush || b==Brush::WetShine || b==Brush::GlossComb;
+}
+inline bool pencil(Brush b) {
+    return b==Brush::HB || b==Brush::Graphite || b==Brush::Conte || b==Brush::SoftSketch || b==Brush::SugarPencil;
+}
+inline bool stamps(Brush b) {
+    return b==Brush::Star || b==Brush::Dust || b==Brush::Bokeh || b==Brush::DewDrop || b==Brush::EyeLight
+        || (b>=Brush::Sugar && b<=Brush::Gems);
+}
 inline float width(Brush b,float p) {
     p=sat(p);
     switch(b) {
+    case Brush::Lash:return .02f+.98f*p*p*std::sqrt(p);
+    case Brush::Detail:return .52f+.48f*p;
+    case Brush::Solid:return .57f+.43f*p;
+    case Brush::Velvet:case Brush::Veil:case Brush::TintWash:return .46f+.54f*p;
+    case Brush::Jelly:case Brush::Syrup:case Brush::Pearl:case Brush::ClearGel:return .12f+.88f*p;
     case Brush::GPen:return .022f+.978f*p*p;
     case Brush::Liner:return .69f+.31f*p;
     case Brush::Cel:return .38f+.62f*p;
@@ -61,12 +89,15 @@ inline float width(Brush b,float p) {
 // even when the middle is translucent (glass) or broken up into strands.
 struct Mark {
     float coverage=1,light=0;
+    U reflection=0xffffff;
     U color(U rgb) const {
         if(!light)return rgb;
-        return blend(rgb,light>0?0xffffff:0,ir(255*sat(std::abs(light))));
+        return blend(rgb,light>0?reflection:0,ir(255*sat(std::abs(light))));
     }
 };
+#include "jelly.h"
 inline Mark profile(Brush brush,int x,int y,float f,float nx,float ny,float r,float p,float travel) {
+    if(brush>=Brush::Jelly)return jellyProfile(brush,x,y,f,nx,ny,r,p,travel);
     float body=sat(1-f*f);
     switch(brush) {
     case Brush::GPen:return {sat(.83f+.35f*p)};

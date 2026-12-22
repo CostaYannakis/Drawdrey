@@ -16,7 +16,7 @@ If you already use the portable app, running Setup adds a separate installed cop
 
 Open the drawing name menu at the top left and choose **[About Drawdrey](docs/screenshots/about.png)**. It shows the version, build number, author and whether this copy is installed or portable. Portable copies also have a **Get installer** button.
 
-**CostaYannakis** created Drawdrey for their daughter. Her requests for more textures and glossy anime brushes helped shape the brush library.
+Created by **CostaYannakis**.
 
 ## Screenshots
 
@@ -30,7 +30,21 @@ Open the drawing name menu at the top left and choose **[About Drawdrey](docs/sc
 | :---: | :---: | :---: |
 | [![The sailboat and reflection selected with resize and rotation handles](docs/screenshots/selection.png)](docs/screenshots/selection.png) | [![Screen mode brightens a pair of citrus leaves](docs/screenshots/blending.png)](docs/screenshots/blending.png) | [![An eightfold floral pattern drawn with the radial guide](docs/screenshots/guides.png)](docs/screenshots/guides.png) |
 
-## 40 brushes
+## New in 1.7 · Jelly brushes
+
+Tap the active brush again and choose **Jelly** at the top of the library. The 30 new brushes are built into Drawdrey. **Studio** holds the original 40. Both collections work with Brush, Smudge and Eraser.
+
+| Glaze | Tapered lines | Colour |
+| :---: | :---: | :---: |
+| [![Jelly gloss, translucent gel and drops](docs/screenshots/jelly-glaze.png)](docs/screenshots/jelly-glaze.png) | [![Pen and pencil strokes with pressure-sensitive tips](docs/screenshots/jelly-lines.png)](docs/screenshots/jelly-lines.png) | [![Solid colour, dewy paint and a splattered wash](docs/screenshots/jelly-colour.png)](docs/screenshots/jelly-colour.png) |
+
+| Shading | Highlights | Sprinkles |
+| :---: | :---: | :---: |
+| [![Soft shading and rim lighting](docs/screenshots/jelly-shading.png)](docs/screenshots/jelly-shading.png) | [![Reflections and glossy highlights](docs/screenshots/jelly-highlights.png)](docs/screenshots/jelly-highlights.png) | [![Shimmer, crumbs, jelly hearts, bubbles and gems](docs/screenshots/jelly-sprinkles.png)](docs/screenshots/jelly-sprinkles.png) |
+
+Try **Glaze → Jelly gloss** in pink or teal. Trace a curve and press harder for a fuller stroke. Switch to **Dew drops** and tap once for a single bead. For soft shading, layer **Colour → Dewy paint** over a solid base. **Shading → Colour melt** picks up pigment from the active layer at the start of a stroke and mixes it with your chosen colour. Tap **Highlights → Eye lights** to place a pair of reflections.
+
+## Studio brushes
 
 | Anime linework | Gloss and shine | Light effects |
 | :---: | :---: | :---: |
@@ -71,6 +85,12 @@ Tap the active Brush, Smudge or Eraser to open its library. Each brush remembers
 | [Light](docs/screenshots/light.png) | Light pen, Soft glow, Star glints, Fairy dust, Bokeh |
 | [Paint](docs/screenshots/paint.png) | Gouache, Oil bristle, Wet acrylic, Fan brush, Cloud wash |
 | [Sketch](docs/screenshots/sketch.png) | HB pencil, 6B graphite, Conté, Felt tip, Sumi brush |
+| Jelly · Glaze | Jelly gloss, Syrup, Clear gel, Pearl cream, Dew drops |
+| Jelly · Linework | Jelly liner, Soft sketch, Sugar pencil, Lash flick, Detail nib |
+| Jelly · Colour | Solid fill, Dewy paint, Soft cream, Tint wash, Puddle wash |
+| Jelly · Shading | Air blush, Velvet shade, Colour melt, Milk veil, Rim light |
+| Jelly · Highlights | Wet shine, Lip glints, Eye lights, Gloss comb, Satin glow |
+| Jelly · Sprinkles | Sugar dust, Crumbs, Jelly hearts, Bubbles, Gem drops |
 
 ## Artwork and files
 
@@ -113,7 +133,7 @@ Add `/TASKS=desktopicon` to the installer arguments to create a desktop shortcut
 
 Use the x64 MSVC C++ Build Tools from Visual Studio 2019 or newer. Run `build.cmd` from the project root. On the first build, `sdk.ps1` fetches two pinned Windows SDK NuGet packages into `.build`, verifies their SHA-256 hashes and extracts headers, libraries and tools locally. Use `build.cmd stage` to compile to `.build/Drawdrey.exe` while the main app is open. The executable statically links the C++ runtime. The optional icon generator needs Python 3.8 or newer. The ICO file is already supplied.
 
-Run `test.ps1` in PowerShell after building. The tests cover 160 brush and texture combinations, simulate pressure, tilt and touch gestures, exercise a hidden native window, save and reload images and projects, and render interface previews. The tests write files in `tests/output`. They do not exercise a physical stylus or measure end-to-end input latency.
+Run `test.ps1` in PowerShell after building. The tests cover 280 brush and texture combinations, simulate pressure, tilt and touch gestures, exercise a hidden native window, save and reload images and projects, and render interface previews. The tests write files in `tests/output`. They do not exercise a physical stylus or measure end-to-end input latency.
 
 Run `.\installer.ps1` after building to create `.build\Drawdrey-Setup.exe`. It downloads the pinned Tools.InnoSetup 7.1.1 NuGet archive, verifies its SHA-256 digest and runs the compiler locally. On a clean Windows account, run `.\tests\installer.ps1` to exercise silent install, version reporting, reinstall and uninstall in a temporary folder. This test creates and removes a real Start menu shortcut and Installed apps entry. It stops if either already exists. Pass `-Stage` to both scripts for a staged build.
 

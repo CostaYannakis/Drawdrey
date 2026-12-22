@@ -118,6 +118,10 @@ void App::action(Hit h) {
         setTool(Tool(i));break;
     case Cmd::Shapes:panel=Panel::Shapes;break;
     case Cmd::Brushes:panel=Panel::Brushes;break;
+    case Cmd::Collection:
+        if((groupIndex>=jellyGroup)!=(i==1))
+            groupIndex=((tip()>=jellyStart)==(i==1))?tip()/groupSize:(i?jellyGroup:0);
+        panel=Panel::Brushes;break;
     case Cmd::BrushGroup:groupIndex=i;panel=Panel::Brushes;break;
     case Cmd::Texture:texture()=Grain(i);panel=Panel::Brushes;break;
     case Cmd::Shape:setTool(Tool::Shapes);shape=i;break;

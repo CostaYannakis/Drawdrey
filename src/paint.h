@@ -248,7 +248,7 @@ class Document : public Picture {
     }
     // Symmetric copies share one undo operation but have independent
     // distance counters. Stamp spacing is measured in canvas pixels.
-    struct Track {double length=0,next=0;int stamp=0;};
+    struct Track {double length=0,next=0;int stamp=0;U pickup=0;};
     std::array<Track,8> tracks{};
     void deposit(int x,int y,const Style& s,int alpha,int score,U color) {
         auto& layer=current();
@@ -267,11 +267,20 @@ class Document : public Picture {
         if(q.empty())return;
         dirty.add(q);
         for(int y=q.t;y<q.b;++y)for(int x=q.l;x<q.r;++x) {
-            float u=std::abs(x+.5f-p.x)/r,v=std::abs(y+.5f-p.y)/r;
+            float u=(x+.5f-p.x)/r,v=(y+.5f-p.y)/r;
             float f=std::sqrt(u*u+v*v);
             if(f>=1)continue;
+            if(s.brush>=Brush::Jelly && !star) {
+                auto mark=media::jellyStamp(s.brush,u,v,f,r);
+                float density=media::sat(mark.coverage);
+                if(s.grain!=Grain::None)density*=tooth(x,y,s.grain);
+                int alpha=ir(s.alpha*opacity*density);
+                if(alpha>0)deposit(x,y,s,alpha,alpha,mark.color(s.color));
+                continue;
+            }
             float a,light;
             if(star) {
+                u=std::abs(u);v=std::abs(v);
                 float rays=media::sat((1-u-v-10*u*v)*max(1.f,r*.36f));
                 a=media::sat(rays+.32f*media::sq(1-f));
                 light=media::peak(f,.45f)*.94f;
@@ -291,6 +300,9 @@ class Document : public Picture {
         float length=std::hypot(b.x-a.x,b.y-a.y);
         double end=track.length+length;
         float gap=s.brush==Brush::Star?.92f:s.brush==Brush::Bokeh?.49f:.17f;
+        if(s.brush==Brush::Hearts || s.brush==Brush::DewDrop || s.brush==Brush::Gems)gap=1.05f;
+        if(s.brush==Brush::Bubbles || s.brush==Brush::EyeLight)gap=.86f;
+        if(s.brush==Brush::Puddle)gap=.28f;
         while(track.next<=end) {
             // Round only the final stamp position, not the fraction of a
             // long segment. Dense and sparse input then land on the same pixel.
@@ -303,6 +315,26 @@ class Document : public Picture {
             } else if(s.brush==Brush::Bokeh) {
                 if(i) {p.x+=r*(texture(i,3)-.5f);p.y+=r*(texture(i,7)-.5f);}
                 stamp(p,r*(.46f+.54f*texture(i,62)),s,.65f+.35f*texture(i,9),false);
+            } else if(s.brush==Brush::Puddle || s.brush==Brush::Sugar || s.brush==Brush::Crumbs) {
+                for(int j=0;j<6;j++) {
+                    int k=i*6+j;
+                    Point q=p;
+                    float size=.04f+.085f*texture(k,83);
+                    if(s.brush==Brush::Puddle) {
+                        float angle=2*pi*texture(k,61),radius=r*(1.02f+.38f*texture(k,63));
+                        q.x+=radius*std::cos(angle);q.y+=radius*std::sin(angle);
+                        size*=.55f;
+                    } else {
+                        if(k) {q.x+=r*1.48f*(texture(k,24)-.5f);q.y+=r*1.48f*(texture(k,57)-.5f);}
+                        if(s.brush==Brush::Crumbs)size*=1.65f;
+                    }
+                    bool star=s.brush==Brush::Sugar && k%17==0;
+                    stamp(q,r*(star?.33f:size),s,.42f+.58f*texture(k,18),star);
+                }
+            } else if(s.brush>=Brush::Jelly) {
+                float scale=i?.62f+.38f*texture(i,52):1.f;
+                if(i && s.brush==Brush::Bubbles)p.y+=r*.75f*(texture(i,19)-.5f);
+                stamp(p,r*scale,s,1,false);
             } else {
                 for(int j=0;j<8;j++) {
                     int k=i*8+j;
@@ -326,7 +358,16 @@ class Document : public Picture {
             paintTip(a,mid,s,track);paintTip(mid,b,s,track);return;
         }
         float distance=std::sqrt(dx*dx+dy*dy),along=float(track.length);
-        track.length+=distance;
+        if(s.brush==Brush::Puddle)scatter(a,b,s,track);
+        else track.length+=distance;
+        U paintColor=s.color;
+        // Carry the pigment under the initial tap for the whole stroke.
+        // Transparent starts use the selected colour without darkening it.
+        if(s.brush==Brush::Melt) {
+            if(!track.stamp++ && a.x>=0 && a.y>=0 && a.x<w && a.y<h)
+                track.pickup=current().pixels[int(a.y)*w+int(a.x)];
+            paintColor=over(scale(track.pickup,174),0xff000000|s.color)&0xffffff;
+        }
         // A tilted pencil lays down the side of the lead. Project both
         // the centreline and its footprint using the same ellipse.
         float tx=0,ty=0,k=0;
@@ -359,7 +400,7 @@ class Document : public Picture {
                                       media::sat(a.p+(b.p-a.p)*t),along+t*distance);
                 float coverage=media::sat(r+.5f-d)*media::sat(m.coverage);
                 if(s.grain!=Grain::None)coverage*=tooth(x,y,s.grain);
-                deposit(x,y,s,ir(s.alpha*coverage),score,m.color(s.color));
+                deposit(x,y,s,ir(s.alpha*coverage),score,m.color(paintColor));
             }
         }
     }

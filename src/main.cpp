@@ -20,7 +20,7 @@ enum class Cmd {
     Brushes, Brush, Size, Opacity, Color, Swatch, SV, Hue, Shape, Shapes, Pressure,
     Add, Layer, More, Visibility, Paper, Scroll, LayerOpacity, Duplicate, Up, Down, Merge, Delete, Clear,
     ZoomOut, ZoomIn, Fit, Actual, NewSize, Close, Smooth, Mirror, Touch, Layers, Zoom, Settings,
-    BrushGroup, Texture, Update, Recent, AlphaLock, SwapSide, Hold, SideSize, SideOpacity,
+    Collection, BrushGroup, Texture, Update, Recent, AlphaLock, SwapSide, Hold, SideSize, SideOpacity,
     Insert, Select, SelectKind, Reselect, Apply, Cancel, FlipX, FlipY, Turn, CopyArea, RemoveArea,
     BlendList, BlendMode, Clip, Guides, Grid, Response, About, Project, GetInstaller
 };

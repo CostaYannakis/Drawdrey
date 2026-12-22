@@ -255,7 +255,7 @@ void App::popup() {
         case Panel::Zoom:w=225;x=toolX-240;h=218;break;
         case Panel::Settings:x=(W-w)/2;h=266;break;
         case Panel::Help:w=480;h=526;break;
-        case Panel::About:w=458;h=350;break;
+        case Panel::About:w=458;h=330;break;
         default:return;
     }
     if (middle) {
@@ -316,11 +316,10 @@ void App::popup() {
         text(installedCopy?L"Installed for this user":L"Portable copy",rect(x+116,y+119,w-136,22),13,highlight,600);
         line(x+23,y+162,x+w-23,y+162,border);
         text(L"Created by " DRAWDREY_AUTHOR,rect(x+23,y+177,w-46,28),16,ink,600);
-        text(L"Drawdrey was built for the author’s daughter. She asked",rect(x+23,y+211,w-46,22),15,secondary);
-        text(L"for more textures and glossy anime brushes. Her ideas",rect(x+23,y+233,w-46,22),15,secondary);
-        text(L"helped shape the brush library.",rect(x+23,y+255,w-46,22),15,secondary);
+        text(L"Drawdrey is a drawing app for Windows pens and tablets.",rect(x+23,y+211,w-46,22),15,secondary);
+        text(L"You can draw and save your work offline.",rect(x+23,y+233,w-46,22),15,secondary);
         auto link=[&](Cmd id,float offset,const wchar_t* label,bool primary) {
-            R r=rect(x+offset,y+291,200,38);
+            R r=rect(x+offset,y+271,200,38);
             hit(id,r);
             fill(r,primary?(hot.same(id)?accent:highlight):(hot.same(id)?border:hoverBG),7);
             text(label,r,14,primary?chrome:ink,600,Center);
@@ -369,7 +368,16 @@ void App::popup() {
         break;
     case Panel::Brushes:{
         heading(tool==Tool::Erase?L"Eraser brushes":tool==Tool::Smudge?L"Smudge brushes":L"Brush library");
-        text(to_wstring(brushCount)+L" brushes",rect(x+w-166,y+10,104,38),13,secondary,500,Right);
+        bool jelly=groupIndex>=jellyGroup;
+        fill(rect(x+192,y+9,207,39),chrome,8);
+        for(int i=0;i<2;++i) {
+            R r=rect(x+194+102*i,y+11,101,35);
+            hit(Cmd::Collection,r,i);
+            bool on=i==int(jelly);
+            if(on || hot.same(Cmd::Collection,i))fill(r,on?soft:hoverBG,6);
+            text((i?L"Jelly  ":L"Studio  ")+to_wstring(i?brushCount-jellyStart:jellyStart),
+                r,14,on?accent:ink,600,Center);
+        }
         constexpr const wchar_t* details[]={
             L"Smooth ink",L"Fine grain",L"Translucent",L"Soft fade",L"Fine bristles",
             L"Rough edge",L"Loose grain",L"Wax texture",L"Dense colour",L"Split bristles",
@@ -378,12 +386,19 @@ void App::popup() {
             L"High shine",L"Broken glints",L"Wet shimmer",L"Clear centre",L"Pearl sheen",
             L"Bright core",L"Diffuse halo",L"Tap or drag",L"Fine sparks",L"Soft circles",
             L"Matte paint",L"Paint ridges",L"Wet edges",L"Split fibres",L"Soft pools",
-            L"Fine lead",L"Deep shade",L"Chalk grain",L"Tinted edges",L"Tapered ink"
+            L"Fine lead",L"Deep shade",L"Chalk grain",L"Tinted edges",L"Tapered ink",
+            L"Juicy shine",L"Warm gloss",L"See-through",L"Soft lustre",L"Tap or drag",
+            L"Smooth taper",L"Light grain",L"Grainy tilt",L"Fine points",L"Even lines",
+            L"Opaque colour",L"Build up colour",L"Creamy edges",L"Light layers",L"Wet splatter",
+            L"Airy tint",L"Fine powder",L"Picks up colour",L"Milky tint",L"Lit edge",
+            L"Bright taper",L"Short dashes",L"Twin glints",L"Silky strands",L"Soft sheen",
+            L"Tiny sparkles",L"Rough flecks",L"Glossy hearts",L"Clear centres",L"Cut facets"
         };
         static_assert(_countof(details)==brushCount);
         line(x+125,y+57,x+125,y+410,border);
-        for(int i=0;i<int(_countof(brushGroups));++i) {
-            R r=rect(x+10,y+56+i*45,105,42);hit(Cmd::BrushGroup,r,i);
+        int startGroup=jelly?jellyGroup:0,limit=jelly?int(_countof(brushGroups)):jellyGroup;
+        for(int i=startGroup;i<limit;++i) {
+            R r=rect(x+10,y+56+(i-startGroup)*45,105,42);hit(Cmd::BrushGroup,r,i);
             bool on=i==groupIndex;
             if(on || hot.same(Cmd::BrushGroup,i))fill(r,on?soft:hoverBG,7);
             text(brushGroups[i],rect(r.left+12,r.top,88,42),14,on?accent:ink,on?600:500);
@@ -399,9 +414,17 @@ void App::popup() {
             text(details[i],rect(col+11,row+29,115,21),12,on?highlight:secondary,500);
             constexpr U swatches[]={0xbd8aff,0x9bc2ff,0xee7198,0x58c6eb,0xca97ff,
                                     0x5196ff,0xb278ff,0xffbf5d,0xff92d8,0x54ceef};
+            constexpr U jellyColours[]={0xfa477f,0xf28b31,0x51cfea,0xb876fb,0x4ee7db,
+                0xffa3b2,0xffcdba,0xca9bff,0xf6a7ee,0xffdca6,
+                0xfb91a6,0xf76296,0xfcb873,0xb590fa,0x49cfed,
+                0xff7d99,0xf79fc1,0xce9aff,0xffc29b,0x64e3f0,
+                0xffccec,0xff6e94,0x85ceff,0xf1acff,0x978cff,
+                0xffe99d,0xffad6c,0xf45287,0x7ddcf9,0xbe94ff};
+            static_assert(_countof(jellyColours)==brushCount-jellyStart);
             U tint=on?accent:ink;
             if(i>=int(Brush::Gloss) && i<=int(Brush::Bokeh) && tool==Tool::Brush)
                 tint=swatches[i-int(Brush::Gloss)];
+            if(jelly && tool==Tool::Brush)tint=jellyColours[i-jellyStart];
             sample(rect(col+120,row+6,175,46),i,tint);
             row+=59;
         }

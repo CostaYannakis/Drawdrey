@@ -13,7 +13,11 @@ inline void brushTests(const wstring& out) {
     };
     render();
     click(Cmd::Tool,0);render();
-    for(int group=3;group<=7;group++) {
+    for(int group=3;group<int(_countof(brushGroups));group++) {
+        if(group==jellyGroup) {
+            click(Cmd::Collection,1);render();
+            require(app.groupIndex==jellyGroup,"Jelly opens on Glaze");
+        }
         click(Cmd::BrushGroup,group);
         app.renderTest(out+L"\\brush-group-"+to_wstring(group)+L".png",990,550);
         require(app.menu.bottom<=app.H && app.menu.left>=0,"library fits small screens");
@@ -25,6 +29,10 @@ inline void brushTests(const wstring& out) {
             require(app.groupIndex==group,"library reopens on active tip");
         }
     }
+    click(Cmd::Collection,0);render();
+    require(app.groupIndex==0,"switch back to Studio");
+    click(Cmd::Collection,1);render();
+    require(app.groupIndex==app.brush/groupSize,"return to active Jelly brush");
     click(Cmd::Close);render();
     click(Cmd::Settings);render();
     click(Cmd::Response,3);float firm=app.force(.5f);
@@ -37,7 +45,8 @@ inline void brushTests(const wstring& out) {
     require(app.pressure && app.response==1,"remember light pressure");
     click(Cmd::Response,2);click(Cmd::Close);render();
     auto& d=app.doc;
-    for(auto b:{Brush::GPen,Brush::Hair,Brush::Sumi}) {
+    for(auto b:{Brush::GPen,Brush::Hair,Brush::Sumi,Brush::JellyLiner,Brush::SoftSketch,
+                Brush::SugarPencil,Brush::Lash,Brush::DewPaint,Brush::AirBlush,Brush::WetShine,Brush::GlossComb}) {
         app.brush=int(b);app.diameter()=32;
         app.down(100,262,1);app.move(400,262,1);app.up(400,262);
         auto column=[&](int x){
@@ -53,7 +62,8 @@ inline void brushTests(const wstring& out) {
     auto at=[&](int y){return d.current().pixels[y*d.w+220];};
     require((at(184)>>24)==255 && ((at(184)>>8)&255)>((at(220)>>8)&255)+64,"snapped glossy stroke keeps directional shine");
     d.undo();
-    for(auto b:{Brush::Star,Brush::Dust,Brush::Bokeh}) {
+    for(auto b:{Brush::Star,Brush::Dust,Brush::Bokeh,Brush::DewDrop,Brush::EyeLight,
+                Brush::Sugar,Brush::Crumbs,Brush::Hearts,Brush::Bubbles,Brush::Gems}) {
         auto spray=[&](int steps) {
             d.begin();
             Style style{b,0xfcac5a,48,255};
@@ -63,6 +73,48 @@ inline void brushTests(const wstring& out) {
         spray(1);auto first=d.current().pixels;d.undo();spray(384);
         require(d.current().pixels==first,"distance-based spacing independent of input rate");
         d.undo();
+    }
+    {
+        Document jelly;jelly.reset(Picture::blank(180,120));
+        auto& pixels=jelly.current().pixels;
+        auto tap=[&](Brush b) {
+            jelly.begin();
+            jelly.segment({60.5f,60.5f},{60.5f,60.5f},{b,0xd93964,80,255});
+            jelly.commit();
+        };
+        auto pixel=[&](int x,int y) {return pixels[y*180+x];};
+        tap(Brush::Jelly);
+        require((pixel(48,41)&255)>(pixel(60,60)&255)+90,"jelly tap has directional glint");
+        jelly.undo();tap(Brush::ClearGel);
+        require((pixel(60,60)>>24)<50 && (pixel(96,60)>>24)>140,"gel has a clear centre and a solid rim");
+        jelly.undo();tap(Brush::Hearts);
+        require(!pixel(60,34) && pixel(44,34) && pixel(76,34) && pixel(60,81),"heart tap has two lobes and a point");
+        jelly.undo();tap(Brush::Puddle);
+        bool splatter=false;
+        for(int y=0;y<120;++y)for(int x=0;x<180;++x)
+            if(pixel(x,y) && (x-60)*(x-60)+(y-60)*(y-60)>41*41)splatter=true;
+        require(splatter,"puddle leaves flecks outside the wash");
+        jelly.undo();
+        auto melt=[&](){
+            jelly.begin();jelly.segment({40,60},{147,60},{Brush::Melt,0xff0000,44,255});jelly.commit();
+            U carried=pixel(110,60);
+            jelly.undo();return carried;
+        };
+        require((melt()&255)==0,"transparent start keeps the selected colour");
+        for(int y=0;y<120;++y)for(int x=0;x<65;++x)pixels[y*180+x]=0xff0000ff;
+        U mix=melt();
+        require((mix&255)>140 && ((mix>>16)&255)>50,"melt mixes the first pigment with the selected colour");
+        auto original=pixels;
+        for(int i=jellyStart;i<brushCount;++i) {
+            Style tool{Brush(i),0,46,255,true};
+            jelly.begin();jelly.segment({25,60},{140,60},tool);jelly.commit();
+            require(pixels!=original,"Jelly eraser removes pigment");
+            jelly.undo();require(pixels==original,"undo Jelly eraser");
+            tool.erase=false;
+            jelly.begin();jelly.smudge({32,60},{128,60},tool);jelly.commit();
+            require(pixels!=original,"Jelly smudge carries pigment");
+            jelly.undo();require(pixels==original,"undo Jelly smudge");
+        }
     }
     POINTER_PEN_INFO pen{};
     pen.tiltY=55;
