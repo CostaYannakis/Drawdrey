@@ -53,14 +53,15 @@ void App::preferences(bool write,const wstring& file) {
         if(write) {
             files::replace(file,[&](files::File& f){
                 f.put(version);
-                f.put(U(rightSide)|(U(holdGestures)<<1)|(U(touchDraw)<<2)|(U(pressure)<<3)|(U(smooth)<<4));
+                f.put(U(rightSide)|(U(holdGestures)<<1)|(U(touchDraw)<<2)|(U(pressure)<<3)|(U(smooth)<<4)|(U(response==2?0:response)<<5));
             });
         } else if(files::exists(file)) {
             files::File f;
             f.h=CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
             if(f.get()!=version)return;
             U flags=f.get();
-            if(flags>31)return;
+            if(flags>127)return;
+            response=(flags>>5)?int(flags>>5):2;
             rightSide=(flags&1)!=0;holdGestures=(flags&2)!=0;touchDraw=(flags&4)!=0;
             pressure=(flags&8)!=0;smooth=(flags&16)!=0;
         }
@@ -137,6 +138,7 @@ void App::action(Hit h) {
     case Cmd::Merge:doc.mergeDown();break;
     case Cmd::Duplicate:doc.addLayer(true);break;
     case Cmd::Pressure:pressure=!pressure;panel=was;break;
+    case Cmd::Response:pressure=i!=0;if(pressure)response=i;panel=was;break;
     case Cmd::Smooth:smooth=!smooth;panel=was;break;
     case Cmd::Mirror:mirror=i;panel=was;break;
     case Cmd::Touch:touchDraw=!touchDraw;panel=was;break;
@@ -146,9 +148,9 @@ void App::action(Hit h) {
     case Cmd::Actual:view(1/(fit*dpi),mx(work),my(work));break;
     default:break;
     }
-    if(!testing && (h.id==Cmd::SwapSide || h.id==Cmd::Hold || h.id==Cmd::Touch || h.id==Cmd::Pressure || h.id==Cmd::Smooth))
+    if(!testing && (h.id==Cmd::SwapSide || h.id==Cmd::Hold || h.id==Cmd::Touch || h.id==Cmd::Pressure || h.id==Cmd::Response || h.id==Cmd::Smooth))
         preferences(true,files::dataPath(L"Preferences.bin"));
-    if(panel==Panel::Brushes && was!=Panel::Brushes)groupIndex=tip()/5;
+    if(panel==Panel::Brushes && was!=Panel::Brushes)groupIndex=tip()/groupSize;
     if(was==Panel::BlendList && h.id==Cmd::Close)panel=Panel::Layer;
     if(was==Panel::Layer && (h.id==Cmd::Up || h.id==Cmd::Down || h.id==Cmd::Duplicate ||
        h.id==Cmd::Merge || h.id==Cmd::Close || h.id==Cmd::Delete)) panel=Panel::Layers;
@@ -176,22 +178,65 @@ void App::adjust(float x,float y) {
     }
     repaint();
 }
+// When the pen lifts the final distance is known. Redraw the saved path
+// into the same edit so short flicks and mouse strokes can taper at both ends.
+void App::finishTaper(Point end) {
+    taperPath.push_back(raw);taperPath.push_back(end);
+    float length=0;
+    auto distance=[](Point a,Point b){return std::hypot(b.x-a.x,b.y-a.y);};
+    for(size_t i=1;i<taperPath.size();++i)length+=distance(taperPath[i-1],taperPath[i]);
+    if(length<max(4.f,activeStyle.size*.45f)) {
+        segment(last,raw);segment(raw,end);return;
+    }
+    float span=min(length*.40f,max(7.f,activeStyle.size*1.55f));
+    auto tapered=[&](Point p,float d) {
+        float t=media::sat(min(d,length-d)/span);
+        p.p*=.025f+.975f*std::sqrt(t*(2-t));
+        return p;
+    };
+    doc.previewReset();
+    float travelled=0;
+    Point prev=tapered(taperPath.front(),0);
+    for(size_t i=1;i<taperPath.size();++i) {
+        Point a=taperPath[i-1],b=taperPath[i];
+        float step=distance(a,b);
+        if(step<=0)continue;
+        float next=travelled+step;
+        // Split sparse tablet samples at fixed points along the two ramps.
+        auto drawTo=[&](float d) {
+            Point q=tapered(a.mix(b,media::sat((d-travelled)/step)),d);
+            segment(prev,q);prev=q;
+        };
+        if(travelled<span || next>length-span) {
+            for(int j=1;j<=8;++j) {
+                float d=span*j/8;
+                if(d>travelled && d<next)drawTo(d);
+            }
+            for(int j=8;j>0;--j) {
+                float d=length-span*j/8;
+                if(d>travelled && d<next)drawTo(d);
+            }
+        }
+        drawTo(next);travelled=next;
+    }
+}
 void App::segment(Point p,Point q) {
+    int lane=0;
     auto stroke=[&]() {
         if(tool==Tool::Smudge && !activeStyle.erase)doc.smudge(p,q,activeStyle);
-        else doc.segment(p,q,activeStyle);
+        else doc.segment(p,q,activeStyle,lane++);
     };
     stroke();
-    if(mirror==1 || mirror==3) {p.x=doc.w-p.x;q.x=doc.w-q.x;stroke();}
-    if(mirror==2 || mirror==3) {p.y=doc.h-p.y;q.y=doc.h-q.y;stroke();}
-    if(mirror==3) {p.x=doc.w-p.x;q.x=doc.w-q.x;stroke();}
+    if(mirror==1 || mirror==3) {p.x=doc.w-p.x;q.x=doc.w-q.x;p.tx=-p.tx;q.tx=-q.tx;stroke();}
+    if(mirror==2 || mirror==3) {p.y=doc.h-p.y;q.y=doc.h-q.y;p.ty=-p.ty;q.ty=-q.ty;stroke();}
+    if(mirror==3) {p.x=doc.w-p.x;q.x=doc.w-q.x;p.tx=-p.tx;q.tx=-q.tx;stroke();}
     if(mirror==4) {
         Point a=p,b=q;
         for(int i=1;i<8;++i) {
             float c=std::cos(i*pi/4),s=std::sin(i*pi/4);
             auto turn=[&](Point v)->Point {
                 float x=v.x-doc.w*.5f,y=v.y-doc.h*.5f;
-                return {doc.w*.5f+c*x-s*y,doc.h*.5f+s*x+c*y,v.p};
+                return {doc.w*.5f+c*x-s*y,doc.h*.5f+s*x+c*y,v.p,c*v.tx-s*v.ty,s*v.tx+c*v.ty};
             };
             p=turn(a);q=turn(b);stroke();
         }
@@ -204,7 +249,7 @@ void App::pick(float x,float y) {
     setColor(over(doc.merged[int(p.y)*doc.w+int(p.x)],0xffffffff)&0xffffff);
     repaint();
 }
-void App::down(float x,float y,float pressureValue,bool eraser,int button) {
+void App::down(float x,float y,float pressureValue,bool eraser,int button,P tilt) {
     if (mode!=Idle || dialog) return;
     pointerX=x;pointerY=y;
     noticeUntil=0;tooltip=false;
@@ -243,8 +288,13 @@ void App::down(float x,float y,float pressureValue,bool eraser,int button) {
     reverse=eraser;
     activeStyle={Brush(erase?eraserTip:tip()),chosen,erase?eraserSize:diameter(),
                  ir((erase?eraserOpacity:strength())*2.55f),erase,erase?eraserGrain:texture()};
-    anchor=start=last=raw=local(x,y,pressure?pressureValue:1);
+    raw=local(x,y,force(pressureValue));
+    raw.tx=tilt.x;raw.ty=tilt.y;
+    anchor=start=last=raw;
     if(!erase && tool==Tool::Fill) { mode=Filling;return; }
+    tapering=tool==Tool::Brush && !erase && media::tapered(activeStyle.brush);
+    taperPath.clear();
+    if(tapering)taperPath.push_back(start);
     strokePath.clear();stillSince=GetTickCount64();
     if(tool==Tool::Brush && holdGestures && !erase && !mirror)strokePath.push_back(start);
     doc.begin();
@@ -252,7 +302,7 @@ void App::down(float x,float y,float pressureValue,bool eraser,int button) {
     else { mode=Stroke;segment(start,start); }
     repaint();
 }
-void App::move(float x,float y,float p) {
+void App::move(float x,float y,float p,P tilt) {
     pointerX=x;pointerY=y;
     if(mode==Click && drag.id==Cmd::Color && y>=toolbarHeight) {
         mode=Dropping;panel=Panel::None;hot={};
@@ -274,7 +324,8 @@ void App::move(float x,float y,float p) {
     else if (mode==Picking) pick(x,y);
     else if (mode==Snapped)drawSnap(local(x,y));
     else if (mode==Stroke || mode==Shaping) {
-        Point q=local(x,y,pressure?p:1.f);
+        Point q=local(x,y,force(p));
+        q.tx=tilt.x;q.ty=tilt.y;
         q.x=clamp(q.x,-float(doc.w)*2,doc.w*3.f);q.y=clamp(q.y,-float(doc.h)*2,doc.h*3.f);
         raw=q;
         if(mode==Shaping) doc.shape(start,q,activeStyle,Shape(shape));
@@ -288,6 +339,10 @@ void App::move(float x,float y,float p) {
             float dist=std::sqrt(dx*dx+dy*dy)*magnification();
             if(tool==Tool::Smudge && !activeStyle.erase && dist<magnification()*max(1.f,activeStyle.size*.08f*q.p))return;
             if (smooth && tool!=Tool::Smudge) q=last.mix(q,clamp(.44f+dist*.027f,.44f,.97f));
+            if(tapering) {
+                if(taperPath.size()<8192)taperPath.push_back(q);
+                else tapering=false;
+            }
             segment(last,q);last=q;
         }
     }
@@ -303,8 +358,12 @@ void App::up(float x,float y,bool cancel) {
         if(cancel)doc.previewReset();
         else if (old==Stroke) {
             Point end=local(x,y,raw.p);
-            segment(last,raw);
-            if(abs(end.x-raw.x)+abs(end.y-raw.y)>.05f)segment(raw,end);
+            end.tx=raw.tx;end.ty=raw.ty;
+            if(tapering)finishTaper(end);
+            else {
+                segment(last,raw);
+                if(abs(end.x-raw.x)+abs(end.y-raw.y)>.05f)segment(raw,end);
+            }
         } else if(old==Snapped)drawSnap(local(x,y));
         else doc.shape(start,local(x,y),activeStyle,Shape(shape));
         doc.commit();

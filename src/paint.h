@@ -40,8 +40,8 @@ inline U tint(U base,U color,int amount) {
     return blend(base,scale(0xff000000u|color,base>>24),amount);
 }
 struct Point {
-    float x = 0, y = 0, p = 1;
-    Point mix(Point b, float t) const { return {x+(b.x-x)*t, y+(b.y-y)*t, p+(b.p-p)*t}; }
+    float x = 0, y = 0, p = 1, tx = 0, ty = 0;
+    Point mix(Point b, float t) const { return {x+(b.x-x)*t, y+(b.y-y)*t, p+(b.p-p)*t,tx+(b.tx-tx)*t,ty+(b.ty-ty)*t}; }
 };
 struct Box {
     int l = 0, t = 0, r = 0, b = 0;
@@ -52,9 +52,7 @@ struct Box {
         else { l=min(l,q.l); t=min(t,q.t); r=max(r,q.r); b=max(b,q.b); }
     }
 };
-enum class Brush { Ink, Pencil, Marker, Air, Paint, Charcoal, Chalk, Crayon, Pastel, Dry,
-                   Wash, Spray, Dots, Hatch, Chisel, Count };
-constexpr int brushCount=int(Brush::Count);
+#include "media.h"
 enum class Grain { None, Paper, Linen, Speckle };
 enum class Shape { Line, Oval, Rect };
 struct Style {
@@ -140,7 +138,8 @@ class Document : public Picture {
     size_t memory = 0;
     Edit pending;
     vector<int> tileMap;
-    vector<uint8_t> mask;
+    // Fine distance steps keep directional reflections smooth across pen samples.
+    vector<uint16_t> mask;
     int cols = 0;
     bool editing = false;
     void push(Edit e) {
@@ -162,7 +161,7 @@ class Document : public Picture {
         Tile s{b,vector<U>(size_t(b.b-y)*tile)};
         for (int j=y;j<b.b;++j) {
             std::copy_n(current().pixels.data()+j*w+x,b.r-x,s.original.data()+(j-y)*tile);
-            std::fill_n(mask.data()+j*w+x,b.r-x,uint8_t(0));
+            std::fill_n(mask.data()+j*w+x,b.r-x,uint16_t(0));
         }
         pending.patches.push_back(std::move(s));
     }
@@ -199,11 +198,7 @@ class Document : public Picture {
         } else if (e.type==Edit::Paper) white=!white;
         std::swap(e.state,state);
     }
-    static float texture(int x, int y) {
-        U s=U(x)*1597334677u+U(y)*3812015801u;
-        s=(s^(s>>16))*2246822519u;
-        return float((s^(s>>13))&255)/255;
-    }
+    static float texture(int x,int y) {return media::noise(x,y);}
     // Grain stays fixed in canvas coordinates. Successive pointer samples cover the
     // same fibres, so the texture survives slow strokes and high input rates.
     static float tooth(int x,int y,Grain grain) {
@@ -249,6 +244,123 @@ class Document : public Picture {
         case Brush::Hatch:
             return ((x+y)%10<2 || ((x-y+4100)%10<2 && f<.76f))?1.f:0.f;
         default:return 1.f;
+        }
+    }
+    // Symmetric copies share one undo operation but have independent
+    // distance counters. Stamp spacing is measured in canvas pixels.
+    struct Track {double length=0,next=0;int stamp=0;};
+    std::array<Track,8> tracks{};
+    void deposit(int x,int y,const Style& s,int alpha,int score,U color) {
+        auto& layer=current();
+        int i=y*w+x,k=(y/tile)*cols+x/tile;
+        if(layer.alphaLock && !layer.pixels[i])return;
+        if(tileMap[k]<0)capture(x/tile,y/tile);
+        if(mask[i]>=score)return;
+        mask[i]=uint16_t(score);
+        U base=pending.patches[tileMap[k]].original[(y%tile)*tile+x%tile];
+        layer.pixels[i]=s.erase?scale(base,255-alpha):
+            layer.alphaLock?tint(base,color,alpha):over(scale(0xff000000u|color,alpha),base);
+    }
+    void stamp(Point p,float size,const Style& s,float opacity,bool star) {
+        float r=max(.8f,size);
+        Box q{max(0,int(p.x-r)),max(0,int(p.y-r)),min(w,int(p.x+r)+1),min(h,int(p.y+r)+1)};
+        if(q.empty())return;
+        dirty.add(q);
+        for(int y=q.t;y<q.b;++y)for(int x=q.l;x<q.r;++x) {
+            float u=std::abs(x+.5f-p.x)/r,v=std::abs(y+.5f-p.y)/r;
+            float f=std::sqrt(u*u+v*v);
+            if(f>=1)continue;
+            float a,light;
+            if(star) {
+                float rays=media::sat((1-u-v-10*u*v)*max(1.f,r*.36f));
+                a=media::sat(rays+.32f*media::sq(1-f));
+                light=media::peak(f,.45f)*.94f;
+            } else if(s.brush==Brush::Bokeh) {
+                a=media::sat((1-f)*r*.72f)*(.36f+.24f*media::peak(f-.86f,.13f));
+                light=.18f+.26f*f;
+            } else {
+                a=media::sat((1-f)*r*1.4f);
+                light=.67f*(1-f);
+            }
+            if(s.grain!=Grain::None)a*=tooth(x,y,s.grain);
+            int alpha=ir(s.alpha*opacity*a);
+            if(alpha>0)deposit(x,y,s,alpha,alpha,blend(s.color,0xffffff,ir(light*255)));
+        }
+    }
+    void scatter(Point a,Point b,const Style& s,Track& track) {
+        float length=std::hypot(b.x-a.x,b.y-a.y);
+        double end=track.length+length;
+        float gap=s.brush==Brush::Star?.92f:s.brush==Brush::Bokeh?.49f:.17f;
+        while(track.next<=end) {
+            // Round only the final stamp position, not the fraction of a
+            // long segment. Dense and sparse input then land on the same pixel.
+            double t=length>0?clamp((track.next-track.length)/length,0.,1.):0.;
+            Point p{float(a.x+(b.x-a.x)*t),float(a.y+(b.y-a.y)*t),float(a.p+(b.p-a.p)*t)};
+            float r=max(1.f,s.size*.5f*media::sat(p.p));
+            int i=track.stamp++;
+            if(s.brush==Brush::Star) {
+                stamp(p,r*(i%2?.59f:1.f),s,1,true);
+            } else if(s.brush==Brush::Bokeh) {
+                if(i) {p.x+=r*(texture(i,3)-.5f);p.y+=r*(texture(i,7)-.5f);}
+                stamp(p,r*(.46f+.54f*texture(i,62)),s,.65f+.35f*texture(i,9),false);
+            } else {
+                for(int j=0;j<8;j++) {
+                    int k=i*8+j;
+                    Point q=p;
+                    if(k) {q.x+=1.5f*r*(texture(k,1)-.5f);q.y+=1.5f*r*(texture(k,2)-.5f);}
+                    bool star=k%13==0;
+                    stamp(q,r*(star?.43f:.04f+.08f*texture(k,3)),s,star?1:.45f+.55f*texture(k,4),star);
+                }
+            }
+            track.next+=max(1.f,gap*s.size);
+        }
+        track.length=end;
+    }
+    void paintTip(Point a,Point b,const Style& s,Track& track) {
+        if(media::stamps(s.brush)) {scatter(a,b,s,track);return;}
+        float r0=max(.5f,s.size*.5f*media::width(s.brush,a.p));
+        float r1=max(.5f,s.size*.5f*media::width(s.brush,b.p));
+        float dx=b.x-a.x,dy=b.y-a.y,rr=max(r0,r1)+1;
+        if(min(std::abs(dx),std::abs(dy))>max(48.f,rr*2)) {
+            auto mid=a.mix(b,.5f);
+            paintTip(a,mid,s,track);paintTip(mid,b,s,track);return;
+        }
+        float distance=std::sqrt(dx*dx+dy*dy),along=float(track.length);
+        track.length+=distance;
+        // A tilted pencil lays down the side of the lead. Project both
+        // the centreline and its footprint using the same ellipse.
+        float tx=0,ty=0,k=0;
+        if(media::pencil(s.brush)) {
+            tx=(a.tx+b.tx)*.5f;ty=(a.ty+b.ty)*.5f;
+            float mag2=tx*tx+ty*ty;
+            if(mag2>.0001f) {
+                float stretch=1+1.65f*std::sqrt(mag2);
+                k=(1-1/(stretch*stretch))/mag2;rr*=stretch;
+            }
+        }
+        float vx=dx-k*tx*(tx*dx+ty*dy),vy=dy-k*ty*(tx*dx+ty*dy);
+        float inv=1.f/max(.00001f,dx*vx+dy*vy);
+        Box q{max(0,int(min(a.x,b.x)-rr)),max(0,int(min(a.y,b.y)-rr)),
+              min(w,int(max(a.x,b.x)+rr)+1),min(h,int(max(a.y,b.y)+rr)+1)};
+        if(q.empty())return;
+        dirty.add(q);
+        for(int y=q.t;y<q.b;++y) {
+            float by=y+.5f-a.y;
+            for(int x=q.l;x<q.r;++x) {
+                float bx=x+.5f-a.x,t=media::sat((bx*vx+by*vy)*inv);
+                float u=bx-t*dx,v=by-t*dy,r=r0+(r1-r0)*t;
+                float d2=u*u+v*v-k*media::sq(u*tx+v*ty);
+                if(d2>media::sq(r+.5f))continue;
+                float d=std::sqrt(max(0.f,d2)),f=d/r;
+                int score=1+ir(65534*media::sat(1-d/(r+.5f)));
+                int i=y*w+x;
+                if(tileMap[(y/tile)*cols+x/tile]>=0 && mask[i]>=score)continue;
+                auto m=media::profile(s.brush,x,y,min(1.f,f),u/r,v/r,r,
+                                      media::sat(a.p+(b.p-a.p)*t),along+t*distance);
+                float coverage=media::sat(r+.5f-d)*media::sat(m.coverage);
+                if(s.grain!=Grain::None)coverage*=tooth(x,y,s.grain);
+                deposit(x,y,s,ir(s.alpha*coverage),score,m.color(s.color));
+            }
         }
     }
 public:
@@ -369,7 +481,7 @@ public:
         push(std::move(e)); dirty=all();
     }
     void begin() {
-        pending={}; pending.index=active;
+        pending={}; pending.index=active;tracks={};
         std::fill(tileMap.begin(),tileMap.end(),-1);
         editing=true;
     }
@@ -379,7 +491,7 @@ public:
             auto b=s.box;
             for (int y=b.t;y<b.b;y++) {
                 std::copy_n(s.original.data()+(y-b.t)*tile,b.r-b.l,current().pixels.data()+y*w+b.l);
-                std::fill_n(mask.data()+y*w+b.l,b.r-b.l,uint8_t(0));
+                std::fill_n(mask.data()+y*w+b.l,b.r-b.l,uint16_t(0));
             }
             dirty.add(b);
         }
@@ -454,6 +566,10 @@ public:
                     if(f<=0)continue;
                     float coverage=f*(2-f);
                     if(s.brush==Brush::Air)coverage=f*f;
+                    else if(s.brush>=Brush::GPen) {
+                        if(media::stamps(s.brush))coverage*=f;
+                        else coverage*=media::sat(media::profile(s.brush,x,y,std::sqrt(1-f),u/r,v/r,r,p.p,d*k/steps).coverage);
+                    }
                     else if(s.brush>=Brush::Charcoal)coverage*=pigment(s.brush,x,y,std::sqrt(d2),r);
                     else if(s.brush==Brush::Pencil || s.brush==Brush::Paint)coverage*=.3f+.7f*texture(x,y);
                     else if(s.brush==Brush::Marker)coverage=std::sqrt(f);
@@ -472,8 +588,9 @@ public:
         }
     }
     // One mask per stroke keeps translucent ink even through overlapping input samples.
-    void segment(Point a, Point b, Style s) {
+    void segment(Point a, Point b, Style s,int lane=0) {
         if (!editing || (current().alphaLock && s.erase)) return;
+        if(s.brush>=Brush::GPen) {paintTip(a,b,s,tracks[lane]);return;}
         float r0=max(.5f,s.size*.5f*a.p), r1=max(.5f,s.size*.5f*b.p);
         float dx=b.x-a.x, dy=b.y-a.y, rr=max(r0,r1)+.8f;
         if (min(std::abs(dx),std::abs(dy))>max(48.f,rr*2)) {
@@ -517,15 +634,17 @@ public:
                 if (current().alphaLock && !px[i]) continue;
                 if (tileMap[k]<0) capture(x/tile,y/tile);
                 if (mask[i]>=alpha) continue;
-                mask[i]=uint8_t(alpha);
+                mask[i]=uint16_t(alpha);
                 U base=pending.patches[tileMap[k]].original[(y%tile)*tile+x%tile];
                 px[i]=current().alphaLock ? tint(base,s.color,alpha) :
                       s.erase ? scale(base,255-alpha) : over(scale(0xff000000u|s.color,alpha),base);
             }
         }
     }
-    void shape(Point a, Point b, Style s, Shape kind) {
-        previewReset(); s.brush=Brush::Ink; s.grain=Grain::None; a.p=b.p=1.f;
+    void shape(Point a, Point b, Style s, Shape kind,bool keepTip=false) {
+        previewReset();
+        if(!keepTip){s.brush=Brush::Ink;s.grain=Grain::None;}
+        a.p=b.p=1.f;
         if (kind==Shape::Line) { segment(a,b,s); return; }
         if (kind==Shape::Rect) {
             Point c{a.x,b.y}, d{b.x,a.y};

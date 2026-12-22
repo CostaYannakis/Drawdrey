@@ -21,7 +21,7 @@ enum class Cmd {
     ZoomOut, ZoomIn, Fit, Actual, NewSize, Close, Smooth, Mirror, Touch, Layers, Zoom, Settings,
     BrushGroup, Texture, Update, Recent, AlphaLock, SwapSide, Hold, SideSize, SideOpacity,
     Insert, Select, SelectKind, Reselect, Apply, Cancel, FlipX, FlipY, Turn, CopyArea, RemoveArea,
-    BlendList, BlendMode, Clip, Guides, Grid
+    BlendList, BlendMode, Clip, Guides, Grid, Response
 };
 struct Hit {
     Cmd id=Cmd::None;
@@ -31,10 +31,6 @@ struct Hit {
 };
 constexpr U palette[]={0x202124,0xffffff,0xe65959,0xe68c48,0xf2c557,0x79b365,0x38aa99,0x53acdd,0x466ace,0x9266cf,0xce6f9f,0x955b44};
 constexpr float toolbarHeight=50;
-constexpr const wchar_t* brushName[]={L"Studio pen",L"Pencil",L"Marker",L"Airbrush",L"Paintbrush",
-    L"Charcoal",L"Chalk",L"Crayon",L"Oil pastel",L"Dry brush",
-    L"Watercolour",L"Spray",L"Halftone",L"Crosshatch",L"Chisel pen"};
-static_assert(_countof(brushName)==brushCount);
 constexpr const wchar_t* blendNames[]={L"Normal",L"Multiply",L"Screen",L"Overlay",L"Darken",L"Lighten",L"Add",L"Difference"};
 static_assert(_countof(blendNames)==int(Blend::Count));
 constexpr const wchar_t* guideNames[]={L"Off",L"Vertical",L"Horizontal",L"Quadrant",L"Radial"};
@@ -73,8 +69,18 @@ struct App : Graphics {
     bool focus=false,pressure=true,smooth=true,touchDraw=false;
     bool dialog=false,tracking=false,testing=false;
     Tool tool=Tool::Brush,previous=Tool::Brush;
+    int response=2;
+    float force(float p) const {
+        if(!pressure)return 1.f;
+        p=media::sat(p);
+        return response==1?std::sqrt(p):response==3?p*p:p;
+    }
     int brush=0,shape=0,opacity=100,eraserOpacity=100;
-    float brushSize[brushCount]={12,7,36,96,30,42,38,32,54,42,96,116,74,60,38};
+    std::array<float,brushCount> brushSize=[](){
+        std::array<float,brushCount> result{};
+        for(int i=0;i<brushCount;++i)result[i]=brushInfo[i].diameter;
+        return result;
+    }();
     float eraserSize=48,smudgeSize=84;
     int smudgeOpacity=74,eraserTip=0,smudgeTip=int(Brush::Air);
     Grain eraserGrain=Grain::None,smudgeGrain=Grain::None;
@@ -100,7 +106,9 @@ struct App : Graphics {
     float initialZoom=1,initialX=0,initialY=0,initialRotation=0,twist=0;
     std::map<U,P> touchOrigins;
     Point start,last,raw,anchor,snapA,snapB,snapEnd;
-    vector<Point> strokePath;
+    vector<Point> strokePath,taperPath;
+    bool tapering=false;
+    void finishTaper(Point end);
     Shape snapped=Shape::Line;
     Style activeStyle;
     float originX=0,originY=0;
@@ -253,8 +261,8 @@ struct App : Graphics {
     void preferences(bool write,const wstring& file);
     void action(Hit h);
     void adjust(float x,float y);
-    void down(float x,float y,float pressureValue,bool eraser=false,int button=1);
-    void move(float x,float y,float pressureValue);
+    void down(float x,float y,float pressureValue,bool eraser=false,int button=1,P tilt={});
+    void move(float x,float y,float pressureValue,P tilt={});
     void up(float x,float y,bool cancel=false);
     void segment(Point p,Point q);
     void pick(float x,float y);

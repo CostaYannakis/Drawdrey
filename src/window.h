@@ -26,6 +26,12 @@ inline float pressureFactor(const POINTER_PEN_INFO& info) {
     if(!(info.penMask&PEN_MASK_PRESSURE))return 1;
     return .14f+.86f*std::sqrt(clamp(info.pressure/1024.f,0.f,1.f));
 }
+inline P penTilt(const POINTER_PEN_INFO& info,float rotation) {
+    float x=(info.penMask&PEN_MASK_TILT_X)?info.tiltX/60.f:0;
+    float y=(info.penMask&PEN_MASK_TILT_Y)?info.tiltY/60.f:0;
+    float norm=max(1.f,std::hypot(x,y)),c=std::cos(rotation),s=std::sin(rotation);
+    return {(x*c+y*s)/norm,(y*c-x*s)/norm};
+}
 inline bool fromPointer() {
     return (GetMessageExtraInfo() & 0xffffff00)==0xff515700;
 }
@@ -130,16 +136,16 @@ LRESULT App::message(UINT msg,WPARAM w,LPARAM l) {
         }
         if(msg==WM_POINTERDOWN && mode==Idle) {
             bool eraser=(tip.penFlags&(PEN_FLAG_ERASER|PEN_FLAG_INVERTED))!=0;
-            pointer=int(id);penDown=true;down(p.x,p.y,pressureFactor(tip),eraser);
+            pointer=int(id);penDown=true;down(p.x,p.y,pressureFactor(tip),eraser,1,penTilt(tip,rotation));
         } else if(msg==WM_POINTERUPDATE && (pointer==int(id) || mode==Idle)) {
             UINT32 n=min(info.historyCount,64u);
             POINTER_PEN_INFO trail[64];
             if(mode==Stroke && n>1 && GetPointerPenInfoHistory(id,&n,trail)) {
                 for(int i=int(min(n,64u))-1;i>=0;--i) {
                     auto q=client(trail[i].pointerInfo.ptPixelLocation);
-                    move(q.x,q.y,pressureFactor(trail[i]));
+                    move(q.x,q.y,pressureFactor(trail[i]),penTilt(trail[i],rotation));
                 }
-            } else move(p.x,p.y,pressureFactor(tip));
+            } else move(p.x,p.y,pressureFactor(tip),penTilt(tip,rotation));
             // A busy pen queue can otherwise postpone WM_PAINT until the pen stops.
             if((mode==Stroke || mode==Shaping || mode==Snapped) && GetTickCount64()-lastFrame>=8)UpdateWindow(hwnd);
             if((mode==Selecting || mode==Moving) && GetTickCount64()-lastFrame>=16)UpdateWindow(hwnd);

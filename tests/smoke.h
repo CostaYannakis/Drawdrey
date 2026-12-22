@@ -17,6 +17,7 @@ void App::renderTest(const wstring& file,int w,int h) {
 inline void require(bool passed,const char* label) {
     if(!passed)throw std::runtime_error(label);
 }
+#include "brushes.h"
 inline void windowTest() {
     App live;live.init();
     live.replace(Picture::blank(1600,1200));
@@ -483,6 +484,7 @@ void App::runTests(const wstring& out) {
     rejected=false;sample.build=updates::installed;
     try {updates::install(targetFile,sample,updates::read(targetFile,50));}catch(...){rejected=true;}
     require(rejected,"older build rejected");
+    brushTests(out);
     windowTest();
     auto log=out+L"\\results.txt";
     FILE* f=nullptr; _wfopen_s(&f,log.c_str(),L"w");

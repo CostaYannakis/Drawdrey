@@ -16,7 +16,17 @@ Drawdrey is a standalone C++17 drawing app for x64 Windows 10 and 11. Run `Drawd
 | :---: | :---: | :---: |
 | [![The sailboat and reflection selected with resize and rotation handles](docs/screenshots/selection.png)](docs/screenshots/selection.png) | [![Screen mode brightens a pair of citrus leaves](docs/screenshots/blending.png)](docs/screenshots/blending.png) | [![An eightfold floral pattern drawn with the radial guide](docs/screenshots/guides.png)](docs/screenshots/guides.png) |
 
-## New in 1.4
+## New in 1.5 · 40 brushes
+
+| Anime linework | Gloss and shine | Light effects |
+| :---: | :---: | :---: |
+| [![An illustrated violet eye with tapered lashes and sparkling highlights](docs/screenshots/anime.png)](docs/screenshots/anime.png) | [![Glossy ink, hair shine, lip gloss, glass and silk ribbon strokes](docs/screenshots/gloss.png)](docs/screenshots/gloss.png) | [![Light pen, soft glow, star glints, fairy dust and bokeh on a dark canvas](docs/screenshots/light.png)](docs/screenshots/light.png) |
+
+Tap the active brush again. Pick **Anime → G-pen** for lashes or **Hair strands** for flowing locks. Lift the pen to taper the ends. For a polished finish, add a layer and sweep **Gloss → Hair shine** across a darker area. Tap **Light → Star glints** once for a catchlight in each eye. The colour circle sets your paint colour, including for brushes with coloured previews.
+
+Tap the size in the top bar for **Pen pressure**. Choose **Light** to get fuller strokes with less pressure, **Normal** for the default response, **Firm** for finer lines or **Off** for constant pressure. Drawdrey remembers the setting. Tilt a compatible Windows Ink pen to shade with the side of the HB pencil, 6B graphite or Conté.
+
+## Editing and drawing guides
 
 - **Select and transform**. Tap the arrow beside Save or press **V**. Draw a loop around the paint you want to move, drag a rectangle or ellipse, or choose Whole layer. Drag to move, use a corner to resize proportionally or turn the mint handle to rotate. **Copy** keeps the original on the same layer. **Done** commits one undoable edit. **Cancel** restores the original. The canvas crops anything beyond its edges.
 - **Insert image**. Choose this from the drawing name menu to bring a PNG, JPEG or BMP into the current drawing. Position it and tap Done to add it as a new top layer. Reduce its opacity and add a blank layer above it to trace.
@@ -42,13 +52,18 @@ Tap the active Brush, Smudge or Eraser to open its library. Each brush remembers
 | Essentials | Studio pen, Pencil, Marker, Airbrush, Paintbrush |
 | Dry media | Charcoal, Chalk, Crayon, Oil pastel, Dry brush |
 | Effects | Watercolour, Spray, Halftone, Crosshatch, Chisel pen |
+| [Anime](docs/screenshots/anime-strokes.png) | G-pen, Manga liner, Cel shade, Hair strands, Soft blush |
+| [Gloss](docs/screenshots/gloss.png) | Glossy ink, Hair shine, Lip gloss, Glass, Silk ribbon |
+| [Light](docs/screenshots/light.png) | Light pen, Soft glow, Star glints, Fairy dust, Bokeh |
+| [Paint](docs/screenshots/paint.png) | Gouache, Oil bristle, Wet acrylic, Fan brush, Cloud wash |
+| [Sketch](docs/screenshots/sketch.png) | HB pencil, 6B graphite, Conté, Felt tip, Sumi brush |
 
 ## Artwork and files
 
 - The default canvas matches the drawing area when the page is created, with 2560 pixels on the long side. New canvas also offers 1600 × 1200 landscape, 1200 × 1600 portrait, 2400 × 2400 square, 1920 × 1080 Full HD and 3840 × 2160 4K UHD. Resizing the window changes the view and preserves the artwork’s dimensions.
 - Project files preserve pixels, layer order, visibility, opacity, Alpha Lock, blend modes, clipping masks, active layer and paper visibility. Undo history and tool choices last for the session.
 - Opening a PNG, JPEG or BMP starts a separate project. Export writes a flattened PNG at full resolution, including transparency when Paper is hidden. The image limit is 4096 pixels per side and 12,582,912 pixels total. The app supports up to 12 layers with a combined pixel budget of 192 MiB.
-- Direct2D draws the interface and displays the canvas. The CPU updates premultiplied BGRA pixels in the changed area. Undo records touched 64 × 64 tiles with a history target of 128 MiB or 160 edits. Drawdrey 1.4 reads project versions 1 to 4. It writes version 2 for ordinary layers, version 3 for Alpha Lock, and version 4 for clipping masks or non-Normal blend modes. Version 4 files need Drawdrey 1.4 or newer.
+- Direct2D draws the interface and displays the canvas. The CPU updates premultiplied BGRA pixels in the changed area. Undo records touched 64 × 64 tiles with a history target of 128 MiB or 160 edits. Drawdrey 1.5 reads project versions 1 to 4. It writes version 2 for ordinary layers, version 3 for Alpha Lock, and version 4 for clipping masks or non-Normal blend modes. Version 4 files need Drawdrey 1.4 or newer.
 - After a pause in drawing, the first window writes a recovery snapshot to `%LOCALAPPDATA%\Drawdrey\Recovery.drawdrey`. Saving or intentionally discarding the picture clears it. Other windows require manual saves.
 - Windows Ink pen input uses pressure and the inverted eraser flag when reported by the driver. With legacy mouse-only tablet drivers, use Size to control width. Touch moves the page by default. Help and preferences lets you enable finger painting. Mirror mode reflects freehand, smudge and eraser strokes. Sidebar position, finger drawing, hold gestures, pressure and smoothing preferences are kept in `%LOCALAPPDATA%\Drawdrey\Preferences.bin`.
 
@@ -72,7 +87,7 @@ Tap the active Brush, Smudge or Eraser to open its library. Each brush remembers
 
 Use the x64 MSVC C++ Build Tools from Visual Studio 2019 or newer. Run `build.cmd` from the project root. On the first build, `sdk.ps1` fetches two pinned Windows SDK NuGet packages into `.build`, verifies their SHA-256 hashes and extracts headers, libraries and tools locally. Use `build.cmd stage` to compile to `.build/Drawdrey.exe` while the main app is open. The executable statically links the C++ runtime. The optional icon generator needs Python 3.8 or newer. The ICO file is already supplied.
 
-Run `test.ps1` in PowerShell after building. The tests use generated strokes, pressure values and gestures, exercise a hidden native window, save and reload images and projects, and render interface previews. The tests write files in `tests/output`. They do not exercise a physical stylus or measure end-to-end input latency.
+Run `test.ps1` in PowerShell after building. The tests cover 160 brush and texture combinations, simulate pressure, tilt and touch gestures, exercise a hidden native window, save and reload images and projects, and render interface previews. The tests write files in `tests/output`. They do not exercise a physical stylus or measure end-to-end input latency.
 
 ## Updates from main
 

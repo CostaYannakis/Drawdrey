@@ -19,7 +19,7 @@ void App::drawSnap(Point end) {
         a={x+(a.x-x)*scale,y+(a.y-y)*scale};
         b={x+(b.x-x)*scale,y+(b.y-y)*scale};
     }
-    doc.shape(a,b,activeStyle,snapped);
+    doc.shape(a,b,activeStyle,snapped,true);
 }
 void App::holdStroke() {
     if(mode!=Stroke || !holdGestures || tool!=Tool::Brush || reverse || mirror || strokePath.empty())return;

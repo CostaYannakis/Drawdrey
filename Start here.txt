@@ -1,4 +1,4 @@
-Drawdrey 1.4.0
+Drawdrey 1.5.0
 ==============
 
 Open Drawdrey.exe and draw with a pen or mouse. A new canvas fits your
@@ -12,8 +12,25 @@ oil pastel on linen or a speckled wash. Smudge blends the active layer.
 
 Drag the upper side slider for size and the lower one for opacity or
 smudge strength. The eyedropper between them picks a colour. With a
-Windows Ink pressure pen, press harder for a wider stroke.
+Windows Ink pressure pen, press harder for a wider stroke. Tap the
+pixel size in the top bar and choose Light if you prefer a light touch.
 
+Glossy anime brushes
+--------------------
+Tap the active brush again to see all 40 tips. Try these three sets.
+
+Anime     Use G-pen for lashes, Cel shade for flat colour and Hair
+          strands for fine lines. Lift the pen to taper the ends.
+Gloss     Pick a bright colour and try Glossy ink. On a fresh layer,
+          sweep Hair shine across darker hair. Lip gloss adds shimmer.
+Light     Tap once with Star glints for eye highlights. Drag to make
+          a row of stars. Soft glow and Fairy dust work well on darks.
+
+For clean highlights choose None under Texture. Try tilting a supported
+pen with HB pencil, 6B graphite or Conté in Sketch to shade a wider area.
+
+Colour and layers
+-----------------
 Tap the colour circle at the top right. Choose a hue on the ring and
 a shade inside it. Drag the toolbar circle onto an enclosed area to fill.
 With Brush selected, hold still on the picture to pick a colour. Draw

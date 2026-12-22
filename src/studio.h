@@ -40,15 +40,19 @@ void App::sample(R r,int type,U tint) {
         samples[type].Reset(); sampleColor[type]=key;
         Document preview; preview.reset(Picture::blank(384,96)); preview.white=false;
         preview.begin();
-        constexpr float radii[]={25,17,37,52,30,36,41,32,36,36,48,55,47,44,39};
-        Style s{Brush(type),tint,radii[type],255,false,texture()};
+        Style s{Brush(type),tint,brushInfo[type].preview,255,false,texture()};
         Point a{16,68,.1f};
         for (int i=0;i<=180;i++) {
             float t=i/180.f;
             float wave=std::sin(2*pi*t);
             Point p{16+352*t+28*wave,48+25*std::cos(3*pi*t+.3f),
                 .10f+std::pow(std::sin(t*pi),2.f)*.98f+.26f*std::sin(t*pi)};
-            if (i) preview.segment(a,p,s);
+            if(type>=int(Brush::GPen)) {
+                p={20+344*t,48+15*std::sin(t*pi*2.3f+.4f),
+                    .12f+.88f*std::sqrt(max(0.f,std::sin(t*pi)))};
+                if(media::stamps(s.brush))p.p=.70f+.30f*std::sin(t*pi);
+            }
+            if(i)preview.segment(a,p,s);
             a=p;
         }
         preview.commit(); preview.composite();
@@ -241,7 +245,7 @@ void App::popup() {
     switch(panel) {
         case Panel::File:x=8;h=466;break;
         case Panel::New:w=340;h=380;break;
-        case Panel::Brushes:w=330;x=W-w-10;h=475;break;
+        case Panel::Brushes:w=452;x=W-w-10;h=478;break;
         case Panel::Color:w=302;x=W-w-10;h=484;break;
         case Panel::Shapes:x=111;h=217;break;
         case Panel::Layer:h=474;x=W-w-10;break;
@@ -249,7 +253,7 @@ void App::popup() {
         case Panel::Guides:h=362;x=10;break;
         case Panel::Layers:menu=layerCard;layers();return;
         case Panel::Zoom:w=225;x=toolX-240;h=218;break;
-        case Panel::Settings:x=(W-w)/2;h=182;break;
+        case Panel::Settings:x=(W-w)/2;h=266;break;
         case Panel::Help:w=480;h=526;break;
         default:return;
     }
@@ -301,7 +305,7 @@ void App::popup() {
             L"B"+to_wstring(updates::installed));
         break;
     case Panel::Settings:{
-        text(tool==Tool::Brush?brushName[brush]:toolName[int(tool)],rect(x+18,y+8,w-80,32),15,ink,600);
+        text(tool==Tool::Brush?brushInfo[brush].name:toolName[int(tool)],rect(x+18,y+8,w-80,32),15,ink,600);
         if(usesTip() || tool==Tool::Shapes) {
             R choose=rect(x+10,y+4,w-60,40);
             hit(usesTip()?Cmd::Brushes:Cmd::Shapes,choose);
@@ -310,6 +314,15 @@ void App::popup() {
         button(Cmd::Close,rect(x+w-45,y+6,36,36),Icon::Close,0,true,secondary,17);
         slider(x+21,y+48,w-42,Cmd::Size,L"Size",to_wstring(ir(diameter()))+L" px",std::sqrt((diameter()-1)/199));
         slider(x+21,y+111,w-42,Cmd::Opacity,tool==Tool::Smudge?L"Strength":L"Opacity",to_wstring(strength())+L"%",strength()/100.f);
+        line(x+20,y+177,x+w-20,y+177,border);
+        text(L"Pen pressure",rect(x+20,y+183,172,25),14,ink,500);
+        constexpr const wchar_t* levels[]={L"Off",L"Light",L"Normal",L"Firm"};
+        for(int i=0;i<4;++i) {
+            R q=rect(x+12+i*61.5f,y+213,61.5f,39);hit(Cmd::Response,q,i);
+            bool on=i==(pressure?response:0);
+            fill(inset(q,1),on?soft:hot.same(Cmd::Response,i)?hoverBG:chrome,6);
+            text(levels[i],q,13,on?accent:secondary,600,Center);
+        }
         break;}
     case Panel::Zoom:
         item(Cmd::Fit,Icon::Fit,L"Fit canvas",L"0");
@@ -330,30 +343,61 @@ void App::popup() {
         }
         break;
     case Panel::Brushes:{
-        heading(tool==Tool::Erase?L"Eraser brushes":tool==Tool::Smudge?L"Smudge brushes":L"Brushes");row=y+54;
-        auto tabs=[&](Cmd id,std::initializer_list<const wchar_t*> labels,int index) {
-            float step=(w-24)/labels.size();
-            int j=0;
-            for(auto label:labels) {
-                R r=rect(x+12+j*step,row,step,36);hit(id,r,j);
-                fill(inset(r,1),index==j?soft:hot.same(id,j)?hoverBG:chrome,5);
-                text(label,r,13,index==j?accent:secondary,600,Center);++j;
-            }
-            row+=41;
+        heading(tool==Tool::Erase?L"Eraser brushes":tool==Tool::Smudge?L"Smudge brushes":L"Brush library");
+        text(to_wstring(brushCount)+L" brushes",rect(x+w-166,y+10,104,38),13,secondary,500,Right);
+        constexpr const wchar_t* details[]={
+            L"Smooth ink",L"Fine grain",L"Translucent",L"Soft fade",L"Fine bristles",
+            L"Rough edge",L"Loose grain",L"Wax texture",L"Dense colour",L"Split bristles",
+            L"Pigment pools",L"Fine mist",L"Dot pattern",L"Fine lines",L"Angled edge",
+            L"Tapered lines",L"Even outlines",L"Flat colour",L"Fine strands",L"Soft shading",
+            L"High shine",L"Broken glints",L"Wet shimmer",L"Clear centre",L"Pearl sheen",
+            L"Bright core",L"Diffuse halo",L"Tap or drag",L"Fine sparks",L"Soft circles",
+            L"Matte paint",L"Paint ridges",L"Wet edges",L"Split fibres",L"Soft pools",
+            L"Fine lead",L"Deep shade",L"Chalk grain",L"Tinted edges",L"Tapered ink"
         };
-        tabs(Cmd::BrushGroup,{L"Essentials",L"Dry media",L"Effects"},groupIndex);
-        for (int i=groupIndex*5;i<groupIndex*5+5;i++) {
-            R r=rect(x+11,row,w-22,43); hit(Cmd::Brush,r,i);
-            if (i==tip() || hot.same(Cmd::Brush,i)) fill(r,i==tip()?soft:hoverBG,6);
-            text(brushName[i],rect(x+23,row,109,43),14,i==tip()?accent:ink,600);
-            sample(rect(x+135,row+2,171,39),i,i==tip()?accent:ink);
-            row+=44;
+        static_assert(_countof(details)==brushCount);
+        line(x+125,y+57,x+125,y+410,border);
+        for(int i=0;i<int(_countof(brushGroups));++i) {
+            R r=rect(x+10,y+56+i*45,105,42);hit(Cmd::BrushGroup,r,i);
+            bool on=i==groupIndex;
+            if(on || hot.same(Cmd::BrushGroup,i))fill(r,on?soft:hoverBG,7);
+            text(brushGroups[i],rect(r.left+12,r.top,88,42),14,on?accent:ink,on?600:500);
+            if(i==tip()/groupSize && !on)dot(r.right-9,my(r),2.5f,highlight);
         }
-        text(L"Texture",rect(x+19,row,120,26),13,secondary,600);
-        row+=27;
-        tabs(Cmd::Texture,{L"None",L"Paper",L"Linen",L"Speckle"},int(texture()));
-        toggle(Cmd::Pressure,L"Pen pressure",pressure);
-        toggle(Cmd::Smooth,L"Smooth strokes",smooth);break;}
+        float col=x+136;
+        row=y+55;
+        for(int i=groupIndex*groupSize;i<(groupIndex+1)*groupSize;i++) {
+            R r=rect(col,row,w-146,58);hit(Cmd::Brush,r,i);
+            bool on=i==tip();
+            if(on || hot.same(Cmd::Brush,i))fill(r,on?soft:hoverBG,7);
+            text(brushInfo[i].name,rect(col+11,row+6,115,25),14,on?accent:ink,600);
+            text(details[i],rect(col+11,row+29,115,21),12,on?highlight:secondary,500);
+            constexpr U swatches[]={0xbd8aff,0x9bc2ff,0xee7198,0x58c6eb,0xca97ff,
+                                    0x5196ff,0xb278ff,0xffbf5d,0xff92d8,0x54ceef};
+            U tint=on?accent:ink;
+            if(i>=int(Brush::Gloss) && i<=int(Brush::Bokeh) && tool==Tool::Brush)
+                tint=swatches[i-int(Brush::Gloss)];
+            sample(rect(col+120,row+6,175,46),i,tint);
+            row+=59;
+        }
+        text(L"Texture",rect(col+10,row,120,26),13,secondary,600);
+        constexpr const wchar_t* grains[]={L"None",L"Paper",L"Linen",L"Speckle"};
+        for(int i=0;i<4;++i) {
+            R r=rect(col+i*76.5f,row+27,76.5f,37);hit(Cmd::Texture,r,i);
+            bool on=int(texture())==i;
+            fill(inset(r,1),on?soft:hot.same(Cmd::Texture,i)?hoverBG:chrome,6);
+            text(grains[i],r,13,on?accent:secondary,600,Center);
+        }
+        line(x+16,y+424,x+w-16,y+424,border);
+        auto option=[&](Cmd id,float xx,const wchar_t* label,bool on) {
+            R r=rect(xx,y+429,209,42);hit(id,r);
+            if(hot.same(id))fill(r,hoverBG,8);
+            text(label,rect(xx+10,r.top,146,42),14,ink,600);
+            fill(rect(xx+161,r.top+10,38,22),on?highlight:0x505357,11);
+            dot(xx+(on?188:172),my(r),8,white);
+        };
+        option(Cmd::Pressure,x+10,L"Pen pressure",pressure);
+        option(Cmd::Smooth,x+232,L"Smooth strokes",smooth);break;}
     case Panel::Shapes:
         heading(L"Shapes");row=y+56;
         item(Cmd::Shape,Icon::Line,L"Line",L"",true,0);
