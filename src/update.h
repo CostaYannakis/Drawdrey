@@ -4,9 +4,7 @@
 #include <winhttp.h>
 #include <memory>
 
-#ifndef DRAWDREY_BUILD
-#define DRAWDREY_BUILD 0
-#endif
+#include "version.h"
 
 namespace updates {
 using namespace paint;
@@ -72,7 +70,7 @@ inline Bytes fetch(U build,const std::atomic<bool>& stop) {
     wstring path=L"/CostaYannakis/Drawdrey/releases/";
     if(build)path+=L"download/build-"+std::to_wstring(build)+L"/Drawdrey.exe";
     else path+=L"latest/download/Drawdrey.update";
-    HttpHandle session(WinHttpOpen(L"Drawdrey/1.5.0",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+    HttpHandle session(WinHttpOpen(L"Drawdrey/" DRAWDREY_VERSION,WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                    WINHTTP_NO_PROXY_NAME,WINHTTP_NO_PROXY_BYPASS,0));
     requireHttp(session && WinHttpSetTimeouts(session.get(),4000,5000,5000,8000));
     HttpHandle connection(WinHttpConnect(session.get(),L"github.com",INTERNET_DEFAULT_HTTPS_PORT,0));

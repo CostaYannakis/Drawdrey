@@ -14,8 +14,8 @@ set "INC=%SDK%\Include\10.0.22621.0"
 set "PATH=%VC%\bin\Hostx64\x64;%SDK%\bin\10.0.22621.0\x64;%PATH%"
 set "INCLUDE=%VC%\include;%INC%\ucrt;%INC%\shared;%INC%\um;%INC%\winrt"
 set "LIB=%VC%\lib\x64;%SDK%\ucrt\x64;%SDK%\um\x64"
-rc.exe /nologo /fo.build\drawdrey.res src\drawdrey.rc || exit /b 1
+if not defined DRAWDREY_BUILD set "DRAWDREY_BUILD=0"
+rc.exe /nologo /i src /d DRAWDREY_BUILD=%DRAWDREY_BUILD% /fo.build\drawdrey.res src\drawdrey.rc || exit /b 1
 set "PROGRAM=Drawdrey.exe"
 if /i "%~1"=="stage" set "PROGRAM=.build\Drawdrey.exe"
-if not defined DRAWDREY_BUILD set "DRAWDREY_BUILD=0"
-cl.exe /nologo /DDRAWDREY_BUILD=%DRAWDREY_BUILD% /utf-8 /std:c++17 /permissive- /W4 /EHsc /O2 /MT /DNDEBUG /DUNICODE /D_UNICODE /Fo.build\main.obj /Fe"%PROGRAM%" src\main.cpp .build\drawdrey.res /link /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /OPT:REF /OPT:ICF user32.lib gdi32.lib ole32.lib d2d1.lib dwrite.lib windowscodecs.lib comdlg32.lib shell32.lib uuid.lib dwmapi.lib bcrypt.lib winhttp.lib || exit /b 1
+cl.exe /nologo /DDRAWDREY_BUILD=%DRAWDREY_BUILD% /utf-8 /std:c++17 /permissive- /W4 /EHsc /O2 /MT /DNDEBUG /DUNICODE /D_UNICODE /Fo.build\main.obj /Fe"%PROGRAM%" src\main.cpp .build\drawdrey.res /link /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /OPT:REF /OPT:ICF user32.lib gdi32.lib ole32.lib d2d1.lib dwrite.lib windowscodecs.lib comdlg32.lib shell32.lib uuid.lib dwmapi.lib bcrypt.lib winhttp.lib advapi32.lib || exit /b 1

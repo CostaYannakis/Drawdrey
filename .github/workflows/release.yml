@@ -28,6 +28,11 @@ jobs:
       - name: Test drawing, files, brushes and interface
         shell: pwsh
         run: ./test.ps1
+      - name: Build and test per-user Windows installer
+        shell: pwsh
+        run: |
+          ./installer.ps1
+          ./tests/installer.ps1
       - name: Sign and verify update manifest
         shell: pwsh
         env:
@@ -42,5 +47,7 @@ jobs:
           if ($LASTEXITCODE) { throw "Could not check main" }
           if ($head -ne $env:GITHUB_SHA) { Write-Output 'Superseded by another commit.'; exit 0 }
           $n = $env:DRAWDREY_BUILD
-          gh release create "build-$n" Drawdrey.exe .build/Drawdrey.update .build/Drawdrey-Windows.zip --latest --target "$env:GITHUB_SHA" --title "Drawdrey for Windows · Build $n" --notes "Tested x64 Windows build of $env:GITHUB_SHA. Download the ZIP for the app and quick guide."
+          $version = (Get-Item Drawdrey.exe).VersionInfo.ProductVersion
+          $notes = "Run **Drawdrey-Setup.exe** once, then open Drawdrey from Start. Use **Drawdrey-Windows.zip** for a portable copy. The drawing name menu includes About Drawdrey and Check for updates. Tested x64 Windows build of $env:GITHUB_SHA."
+          gh release create "build-$n" .build/Drawdrey-Setup.exe Drawdrey.exe .build/Drawdrey.update .build/Drawdrey-Windows.zip --latest --target "$env:GITHUB_SHA" --title "Drawdrey $version for Windows · Build $n" --notes $notes
           if ($LASTEXITCODE) { throw "Release creation failed" }

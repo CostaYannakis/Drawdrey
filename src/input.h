@@ -88,6 +88,14 @@ void App::action(Hit h) {
     case Cmd::SaveAs:save(true);break;
     case Cmd::Export:save(false,true);break;
     case Cmd::Help:panel=Panel::Help;break;
+    case Cmd::About:panel=Panel::About;break;
+    case Cmd::Project:case Cmd::GetInstaller:{
+        panel=was;
+        auto url=h.id==Cmd::Project?L"https://github.com/CostaYannakis/Drawdrey":
+            L"https://github.com/CostaYannakis/Drawdrey/releases/latest/download/Drawdrey-Setup.exe";
+        if(reinterpret_cast<INT_PTR>(ShellExecuteW(hwnd,L"open",url,nullptr,nullptr,SW_SHOWNORMAL))<=32)
+            toast(L"Could not open the browser");
+        break;}
     case Cmd::Guides:panel=Panel::Guides;break;
     case Cmd::Grid:grid=!grid;panel=was;break;
     case Cmd::Clip:
@@ -255,7 +263,7 @@ void App::down(float x,float y,float pressureValue,bool eraser,int button,P tilt
     noticeUntil=0;tooltip=false;
     drag=target(x,y);hot=drag;
     if (panel!=Panel::None && !inside(menu,x,y)) {
-        bool modal=panel==Panel::New || panel==Panel::Help;
+        bool modal=panel==Panel::New || panel==Panel::Help || panel==Panel::About;
         if(modal || y>=toolbarHeight || focus) {
             bool resume=!modal && panel!=Panel::File && panel!=Panel::Layer && (button==1 || button==3);
             panel=Panel::None;hot={};repaint();

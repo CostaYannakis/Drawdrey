@@ -173,7 +173,20 @@ void App::runTests(const wstring& out) {
     require(zoom>1,"zoom button");
     click(Cmd::Fit);renderTest(L"",1280,720);
     require(zoom==1 && panel==Panel::None,"fit button");
-    click(Cmd::File);renderTest(out+L"\\file.png",1280,720);
+    click(Cmd::File);renderTest(out+L"\\file.png",990,550);
+    require(menu.bottom<=H,"file menu fits small window");
+    click(Cmd::About);renderTest(out+L"\\about.png",990,550);
+    require(panel==Panel::About && target(menu.right-100,menu.bottom-40).id==Cmd::GetInstaller,
+        "portable About offers installer");
+    auto aboutState=doc.state;
+    down(150,240,1);up(150,240);
+    require(panel==Panel::None && doc.state==aboutState,"dismiss About without drawing");
+    installedCopy=true;
+    renderTest(L"",1280,720);click(Cmd::File);renderTest(L"",1280,720);
+    click(Cmd::About);renderTest(L"",1280,720);
+    require(target(menu.right-100,menu.bottom-40).id==Cmd::Update,"installed About offers updates");
+    click(Cmd::Close);installedCopy=false;
+    renderTest(L"",1280,720);click(Cmd::File);renderTest(L"",1280,720);
     click(Cmd::Help);renderTest(L"",1280,720);
     click(Cmd::Close);
     brushSize[2]=36;opacity=100;

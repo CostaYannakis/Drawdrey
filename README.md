@@ -1,8 +1,22 @@
 # Drawdrey
 
-Drawdrey is a standalone C++17 drawing app for x64 Windows 10 and 11. Run `Drawdrey.exe` directly. Drawing and saving work offline, with no installation. See [Start here](Start%20here.txt) for drawing instructions.
+Drawdrey is a pen-friendly drawing app for x64 Windows 10 and 11. Drawing and saving work offline. See the [quick guide](Start%20here.txt) to get started.
 
-[Download the Windows ZIP](https://github.com/CostaYannakis/Drawdrey/releases/latest/download/Drawdrey-Windows.zip)
+**[Download Drawdrey Setup](https://github.com/CostaYannakis/Drawdrey/releases/latest/download/Drawdrey-Setup.exe)** · [Portable ZIP](https://github.com/CostaYannakis/Drawdrey/releases/latest/download/Drawdrey-Windows.zip)
+
+## Install Drawdrey
+
+1. Save any open drawings and close Drawdrey.
+2. Run `Drawdrey-Setup.exe` once. Setup installs the app and guide in `%LOCALAPPDATA%\Programs\Drawdrey` for the current Windows user. No administrator account is required. A desktop shortcut is optional.
+3. Open **Start → Drawdrey**. You can now delete the downloaded installer. To uninstall, find Drawdrey in **Settings → Apps**.
+
+If you already use the portable app, running Setup adds a separate installed copy. It leaves your existing files in place. Open your saved drawings from the installed app and use **Check for updates** there. Updating a portable copy keeps it portable.
+
+## About Drawdrey
+
+Open the drawing name menu at the top left and choose **[About Drawdrey](docs/screenshots/about.png)**. It shows the version, build number, author and whether this copy is installed or portable. Portable copies also have a **Get installer** button.
+
+**CostaYannakis** created Drawdrey for their daughter. Her requests for more textures and glossy anime brushes helped shape the brush library.
 
 ## Screenshots
 
@@ -16,7 +30,7 @@ Drawdrey is a standalone C++17 drawing app for x64 Windows 10 and 11. Run `Drawd
 | :---: | :---: | :---: |
 | [![The sailboat and reflection selected with resize and rotation handles](docs/screenshots/selection.png)](docs/screenshots/selection.png) | [![Screen mode brightens a pair of citrus leaves](docs/screenshots/blending.png)](docs/screenshots/blending.png) | [![An eightfold floral pattern drawn with the radial guide](docs/screenshots/guides.png)](docs/screenshots/guides.png) |
 
-## New in 1.5 · 40 brushes
+## 40 brushes
 
 | Anime linework | Gloss and shine | Light effects |
 | :---: | :---: | :---: |
@@ -63,7 +77,7 @@ Tap the active Brush, Smudge or Eraser to open its library. Each brush remembers
 - The default canvas matches the drawing area when the page is created, with 2560 pixels on the long side. New canvas also offers 1600 × 1200 landscape, 1200 × 1600 portrait, 2400 × 2400 square, 1920 × 1080 Full HD and 3840 × 2160 4K UHD. Resizing the window changes the view and preserves the artwork’s dimensions.
 - Project files preserve pixels, layer order, visibility, opacity, Alpha Lock, blend modes, clipping masks, active layer and paper visibility. Undo history and tool choices last for the session.
 - Opening a PNG, JPEG or BMP starts a separate project. Export writes a flattened PNG at full resolution, including transparency when Paper is hidden. The image limit is 4096 pixels per side and 12,582,912 pixels total. The app supports up to 12 layers with a combined pixel budget of 192 MiB.
-- Direct2D draws the interface and displays the canvas. The CPU updates premultiplied BGRA pixels in the changed area. Undo records touched 64 × 64 tiles with a history target of 128 MiB or 160 edits. Drawdrey 1.5 reads project versions 1 to 4. It writes version 2 for ordinary layers, version 3 for Alpha Lock, and version 4 for clipping masks or non-Normal blend modes. Version 4 files need Drawdrey 1.4 or newer.
+- Direct2D draws the interface and displays the canvas. The CPU updates premultiplied BGRA pixels in the changed area. Undo records touched 64 × 64 tiles with a history target of 128 MiB or 160 edits. Drawdrey reads project versions 1 to 4. It writes version 2 for ordinary layers, version 3 for Alpha Lock, and version 4 for clipping masks or non-Normal blend modes. Version 4 files need Drawdrey 1.4 or newer.
 - After a pause in drawing, the first window writes a recovery snapshot to `%LOCALAPPDATA%\Drawdrey\Recovery.drawdrey`. Saving or intentionally discarding the picture clears it. Other windows require manual saves.
 - Windows Ink pen input uses pressure and the inverted eraser flag when reported by the driver. With legacy mouse-only tablet drivers, use Size to control width. Touch moves the page by default. Help and preferences lets you enable finger painting. Mirror mode reflects freehand, smudge and eraser strokes. Sidebar position, finger drawing, hold gestures, pressure and smoothing preferences are kept in `%LOCALAPPDATA%\Drawdrey\Preferences.bin`.
 
@@ -83,19 +97,33 @@ Tap the active Brush, Smudge or Eraser to open its library. Each brush remembers
 | Fit page, focus, tips | 0, Tab, F1 |
 | Cancel stroke, dismiss a menu, leave focus | Esc |
 
+## Silent install
+
+Close Drawdrey and run the following in PowerShell from the folder containing the downloaded installer. This installs for the current user without opening the app. The second command prints the installed version, build and installation type.
+
+```powershell
+$setup = Start-Process -FilePath .\Drawdrey-Setup.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-' -WindowStyle Hidden -Wait -PassThru
+if ($setup.ExitCode) { throw "Drawdrey Setup failed with exit code $($setup.ExitCode)." }
+& "$env:LOCALAPPDATA\Programs\Drawdrey\Drawdrey.exe" --version | Out-String
+```
+
+Add `/TASKS=desktopicon` to the installer arguments to create a desktop shortcut. See [Inno Setup command line parameters](https://jrsoftware.org/ishelp/topic_setupcmdline.htm) for more options.
+
 ## Build and test
 
 Use the x64 MSVC C++ Build Tools from Visual Studio 2019 or newer. Run `build.cmd` from the project root. On the first build, `sdk.ps1` fetches two pinned Windows SDK NuGet packages into `.build`, verifies their SHA-256 hashes and extracts headers, libraries and tools locally. Use `build.cmd stage` to compile to `.build/Drawdrey.exe` while the main app is open. The executable statically links the C++ runtime. The optional icon generator needs Python 3.8 or newer. The ICO file is already supplied.
 
 Run `test.ps1` in PowerShell after building. The tests cover 160 brush and texture combinations, simulate pressure, tilt and touch gestures, exercise a hidden native window, save and reload images and projects, and render interface previews. The tests write files in `tests/output`. They do not exercise a physical stylus or measure end-to-end input latency.
 
+Run `.\installer.ps1` after building to create `.build\Drawdrey-Setup.exe`. It downloads the pinned Tools.InnoSetup 7.1.1 NuGet archive, verifies its SHA-256 digest and runs the compiler locally. On a clean Windows account, run `.\tests\installer.ps1` to exercise silent install, version reporting, reinstall and uninstall in a temporary folder. This test creates and removes a real Start menu shortcut and Installed apps entry. It stops if either already exists. Pass `-Stage` to both scripts for a staged build.
+
 ## Updates from main
 
-Each push to `main` runs the Windows release workflow. Only a passing build at the current branch tip is published. The workflow number is the release number. A release contains the EXE, a portable ZIP and a signed manifest. Development builds default to build 0.
+Each push to `main` runs the Windows release workflow. Only a passing build at the current branch tip is published. The workflow number is the release number. A release contains the Windows installer, the app executable, a portable ZIP and a signed update manifest. Development builds default to build 0.
 
-Drawdrey checks the public GitHub release over HTTPS at startup, every 30 minutes and from **Check for updates** in the drawing name menu. The app needs no GitHub account or extra software. It checks a small manifest first and downloads the matching executable only after the user chooses **Update**. The release must have a higher build number, a valid P-256 signature and a matching SHA-256 executable digest. This authenticates updates to Drawdrey. The Windows executable itself has no Authenticode certificate.
+Drawdrey checks the public GitHub release over HTTPS at startup, every 30 minutes and from **Check for updates** in the drawing name menu. The app needs no GitHub account or extra software. It checks a small manifest first and downloads the matching executable only after the user chooses **Update**. The release must have a higher build number, a valid P-256 signature and a matching SHA-256 executable digest. This authenticates updates to Drawdrey. The installer and app do not have Windows Authenticode signatures. Windows may show an unknown publisher warning.
 
-If you have build 1, [download the latest ZIP](https://github.com/CostaYannakis/Drawdrey/releases/latest/download/Drawdrey-Windows.zip) once to switch to public updates. The release check sends no drawing data. Run from a writable folder. After a confirmed update the app saves pending edits, keeps the previous EXE with a unique .bak suffix and reopens the saved project. To roll back, close the app and restore the backup to a separate .exe name.
+If you have build 1, [download the latest ZIP](https://github.com/CostaYannakis/Drawdrey/releases/latest/download/Drawdrey-Windows.zip) once to switch to public updates. The release check sends no drawing data. Portable copies need a writable folder. After a confirmed update the app saves pending edits, keeps the previous EXE with a unique .bak suffix and reopens the saved project. To roll back, close the app and restore the backup to a separate .exe name.
 
 The Actions signing key is kept in the `DRAWDREY_RELEASE_KEY` repository secret. The app contains only the public key in `src/publisher.h`. Keep the workflow name and file stable to preserve the build sequence. The signing script runs in PowerShell 7. A maintainer with the local DPAPI-protected signing key can also use `release.ps1 -LocalKey` after setting `DRAWDREY_BUILD` and completing both the build and tests. Never commit signing keys.
 

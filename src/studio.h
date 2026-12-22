@@ -240,10 +240,10 @@ void App::layers() {
     edge(chip,border,5);
 }
 void App::popup() {
-    bool middle=panel==Panel::New || panel==Panel::Help;
+    bool middle=panel==Panel::New || panel==Panel::Help || panel==Panel::About;
     float x=toolX,y=58,w=270,h=0;
     switch(panel) {
-        case Panel::File:x=8;h=466;break;
+        case Panel::File:x=8;h=482;break;
         case Panel::New:w=340;h=380;break;
         case Panel::Brushes:w=452;x=W-w-10;h=478;break;
         case Panel::Color:w=302;x=W-w-10;h=484;break;
@@ -255,6 +255,7 @@ void App::popup() {
         case Panel::Zoom:w=225;x=toolX-240;h=218;break;
         case Panel::Settings:x=(W-w)/2;h=266;break;
         case Panel::Help:w=480;h=526;break;
+        case Panel::About:w=458;h=350;break;
         default:return;
     }
     if (middle) {
@@ -270,7 +271,7 @@ void App::popup() {
     float row=y+12;
     auto item=[&](Cmd id,Icon glyph,const wstring& label,const wstring& hint=L"",bool enabled=true,
                   int index=0,bool danger=false) {
-        float step=panel==Panel::Layer?38.f:49.f;
+        float step=panel==Panel::Layer?38.f:panel==Panel::File?46.f:49.f;
         R r=rect(x+10,row,w-20,step-1);
         if(enabled) {
             hit(id,r,index);
@@ -303,7 +304,31 @@ void App::popup() {
         item(Cmd::Update,Icon::Down,updater.downloading?L"Downloading…":
             updater.busy()?L"Checking…":updater.available?L"Install update":L"Check for updates",
             L"B"+to_wstring(updates::installed));
+        item(Cmd::About,Icon::Info,L"About Drawdrey",L"v" DRAWDREY_VERSION);
         break;
+    case Panel::About:{
+        heading(L"About Drawdrey");
+        fill(rect(x+23,y+65,74,74),chrome,14);
+        logo(x+60,y+102,25);
+        text(L"Drawdrey",rect(x+115,y+59,w-134,38),25,ink,700);
+        text(L"Version " DRAWDREY_VERSION L"   ·   Build "+to_wstring(updates::installed)+L"   ·   Windows x64",
+            rect(x+116,y+96,w-136,23),14,secondary);
+        text(installedCopy?L"Installed for this user":L"Portable copy",rect(x+116,y+119,w-136,22),13,highlight,600);
+        line(x+23,y+162,x+w-23,y+162,border);
+        text(L"Created by " DRAWDREY_AUTHOR,rect(x+23,y+177,w-46,28),16,ink,600);
+        text(L"Drawdrey was built for the author’s daughter. She asked",rect(x+23,y+211,w-46,22),15,secondary);
+        text(L"for more textures and glossy anime brushes. Her ideas",rect(x+23,y+233,w-46,22),15,secondary);
+        text(L"helped shape the brush library.",rect(x+23,y+255,w-46,22),15,secondary);
+        auto link=[&](Cmd id,float offset,const wchar_t* label,bool primary) {
+            R r=rect(x+offset,y+291,200,38);
+            hit(id,r);
+            fill(r,primary?(hot.same(id)?accent:highlight):(hot.same(id)?border:hoverBG),7);
+            text(label,r,14,primary?chrome:ink,600,Center);
+        };
+        link(Cmd::Project,23,L"Project on GitHub",false);
+        if(installedCopy)link(Cmd::Update,235,updater.available?L"Install update":L"Check for updates",true);
+        else link(Cmd::GetInstaller,235,L"Get installer",true);
+        break;}
     case Panel::Settings:{
         text(tool==Tool::Brush?brushInfo[brush].name:toolName[int(tool)],rect(x+18,y+8,w-80,32),15,ink,600);
         if(usesTip() || tool==Tool::Shapes) {

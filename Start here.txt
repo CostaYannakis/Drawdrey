@@ -1,8 +1,15 @@
-Drawdrey 1.5.0
-==============
+Drawdrey for Windows
+====================
 
-Open Drawdrey.exe and draw with a pen or mouse. A new canvas fits your
-window. For a fixed size, tap the drawing name and choose New canvas.
+Open Drawdrey from Start after installing it. If you downloaded the
+portable ZIP, extract it first and open Drawdrey.exe.
+
+Tap the drawing name and choose About Drawdrey for the version, build
+number, author and installation type. In a portable copy, Get installer
+opens the setup download. Run it once to add Drawdrey to Start.
+
+Draw with a pen or mouse. A new canvas fits your window. For a fixed
+size, tap the drawing name and choose New canvas.
 
 Draw, blend and erase
 ---------------------
@@ -97,7 +104,7 @@ Drawdrey checks GitHub for tested builds at startup and every 30 minutes.
 You can also tap the drawing name and choose Check for updates.
 When Update appears, tap it to download the new version, then confirm
 the restart. Save any open drawing when prompted. Cancelling keeps the
-current version running.
+current version running. Updates keep the same installation type.
 
 Updates download directly from GitHub without a login or extra software.
 Drawing and saving work offline.

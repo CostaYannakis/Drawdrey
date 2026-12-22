@@ -29,7 +29,7 @@ inline U hsv(float h,float s,float v) {
 enum class Icon {
     Pen, Smudge, Eraser, Fill, Pick, Shapes, Hand, Undo, Redo, Save, Export, NewFile, Open, Focus,
     Close, Back, Chevron, Layers, Plus, Minus, Fit, Eye, Hidden, Dots, Up, Down, Copy, Delete,
-    Merge, Help, Check, Line, Oval, Rect, Trash, Size, Opacity, Clear, Arrow, Select, Grid, Empty
+    Merge, Help, Info, Check, Line, Oval, Rect, Trash, Size, Opacity, Clear, Arrow, Select, Grid, Empty
 };
 enum Align { Left, Center, Right };
 struct Graphics {
@@ -183,6 +183,7 @@ struct Graphics {
         case Icon::Delete:case Icon::Trash:path({{5,6},{6,21},{18,21},{19,6}});l(3,6,21,6);l(9,3,15,3);l(10,10,10,17);l(14,10,14,17);break;
         case Icon::Merge:l(12,2,12,13);path({{7,8},{12,13},{17,8}});edge(rect(3,17,18,4),c,1,sw);break;
         case Icon::Help:ring(12,12,9,c,sw);path({{9,9},C,{9,5},{16,5},{15,10},C,{15,12},{12,12},{12,14}});dot(12,17,1.2f,c);break;
+        case Icon::Info:ring(12,12,9,c,sw);dot(12,7.7f,1.2f,c);l(12,11,12,17);break;
         case Icon::Check:path({{4,12},{10,18},{20,6}});break;
         case Icon::Line:l(4,20,20,4);break;
         case Icon::Oval:ring(12,12,9,c,sw);break;

@@ -11,3 +11,4 @@ tests/output/
 *.dpapi
 .env*
 .vs/
+Drawdrey.exe.*.bak

@@ -4,6 +4,7 @@
 #include "graphics.h"
 #include "selection.h"
 #include "update.h"
+#include "installation.h"
 #include <windowsx.h>
 #include <shellapi.h>
 #include <dwmapi.h>
@@ -13,7 +14,7 @@
 namespace ui {
 using std::to_wstring;
 enum class Tool { Brush, Erase, Fill, Pick, Shapes, Hand, Smudge };
-enum class Panel { None, File, New, Brushes, Color, Shapes, Layer, Help, Layers, Zoom, Settings, BlendList, Guides };
+enum class Panel { None, File, New, Brushes, Color, Shapes, Layer, Help, About, Layers, Zoom, Settings, BlendList, Guides };
 enum class Cmd {
     None, Block, File, New, Open, Save, SaveAs, Export, Undo, Redo, Focus, Help, Tool,
     Brushes, Brush, Size, Opacity, Color, Swatch, SV, Hue, Shape, Shapes, Pressure,
@@ -21,7 +22,7 @@ enum class Cmd {
     ZoomOut, ZoomIn, Fit, Actual, NewSize, Close, Smooth, Mirror, Touch, Layers, Zoom, Settings,
     BrushGroup, Texture, Update, Recent, AlphaLock, SwapSide, Hold, SideSize, SideOpacity,
     Insert, Select, SelectKind, Reselect, Apply, Cancel, FlipX, FlipY, Turn, CopyArea, RemoveArea,
-    BlendList, BlendMode, Clip, Guides, Grid, Response
+    BlendList, BlendMode, Clip, Guides, Grid, Response, About, Project, GetInstaller
 };
 struct Hit {
     Cmd id=Cmd::None;
@@ -67,7 +68,7 @@ struct App : Graphics {
     int mirror=0;
     bool grid=false;
     bool focus=false,pressure=true,smooth=true,touchDraw=false;
-    bool dialog=false,tracking=false,testing=false;
+    bool dialog=false,tracking=false,testing=false,installedCopy=false;
     Tool tool=Tool::Brush,previous=Tool::Brush;
     int response=2;
     float force(float p) const {
@@ -296,8 +297,14 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int show) {
     bool checkRelease=argc>1 && !wcscmp(argv[1],L"--verify-release");
     bool testing=checkRelease || (argc>1 && !wcscmp(argv[1],L"--self-test"));
     try {
+        bool installed=!testing && installation::synchronize(updates::executable());
+        if(argc>1 && !wcscmp(argv[1],L"--version")) {
+            int code=installation::printVersion(installed);
+            LocalFree(argv); CoUninitialize(); return code;
+        }
         files::setup();
         ui::App app; app.init(); app.testing=testing;
+        app.installedCopy=installed;
         app.setColor(ui::palette[0]);
         if(checkRelease) {
             if(argc==4) {

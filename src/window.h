@@ -199,6 +199,7 @@ inline int run(App& app,HINSTANCE instance,int show,const wstring& file) {
     wc.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(1));wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);
     wc.lpszClassName=L"DrawdreyStudioWindow";
     files::check(RegisterClassExW(&wc)!=0);
+    HANDLE installLock=app.installedCopy?CreateMutexW(nullptr,FALSE,L"Local\\DrawdreyInstalledApp"):nullptr;
     app.replace(Picture::blank(1,1));
     RECT desktop{};SystemParametersInfoW(SPI_GETWORKAREA,0,&desktop,0);
     int width=int((desktop.right-desktop.left)*.9f),height=int((desktop.bottom-desktop.top)*.9f);
@@ -236,12 +237,14 @@ inline int run(App& app,HINSTANCE instance,int show,const wstring& file) {
             } else app.recovery.clear();
         }
     } else app.toast(L"Save regularly. Recovery is active in the first window.");
-    if(!file.empty())app.open(file);
+    if(file==L"--about")app.action({Cmd::About});
+    else if(!file.empty())app.open(file);
     app.updater.due=GetTickCount64()+2500;
     SetTimer(handle,1,160,nullptr);
     MSG m{};
     while(GetMessageW(&m,nullptr,0,0)>0) { TranslateMessage(&m); DispatchMessageW(&m); }
     app.recovery.wait();
     if(app.singleton)CloseHandle(app.singleton);
+    if(installLock)CloseHandle(installLock);
     return int(m.wParam);
 }
