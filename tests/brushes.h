@@ -18,10 +18,14 @@ inline void brushTests(const wstring& out) {
             click(Cmd::Collection,1);render();
             require(app.groupIndex==jellyGroup,"Jelly opens on Glaze");
         }
+        if(group==pixelGroup) {
+            click(Cmd::Collection,2);render();
+            require(app.groupIndex==pixelGroup,"Pixel opens on Lines");
+        }
         click(Cmd::BrushGroup,group);
         app.renderTest(out+L"\\brush-group-"+to_wstring(group)+L".png",990,550);
         require(app.menu.bottom<=app.H && app.menu.left>=0,"library fits small screens");
-        for(int i=group*groupSize;i<(group+1)*groupSize;++i) {
+        for(int i=firstTip(group);i<firstTip(group+1);++i) {
             require(app.samples[i] && app.brushSize[i]>0 && app.brushSize[i]<=200,"valid brush preview and default");
             click(Cmd::Brush,i);
             require(app.brush==i && app.panel==Panel::None,"select a new tip");
@@ -31,8 +35,11 @@ inline void brushTests(const wstring& out) {
     }
     click(Cmd::Collection,0);render();
     require(app.groupIndex==0,"switch back to Studio");
+    click(Cmd::Collection,2);render();
+    require(app.groupIndex==groupOf(app.brush),"return to active Pixel brush");
     click(Cmd::Collection,1);render();
-    require(app.groupIndex==app.brush/groupSize,"return to active Jelly brush");
+    click(Cmd::Brush,jellyStart);render();
+    click(Cmd::Tool,0);render();
     click(Cmd::Close);render();
     click(Cmd::Settings);render();
     click(Cmd::Response,3);float firm=app.force(.5f);
@@ -105,7 +112,7 @@ inline void brushTests(const wstring& out) {
         U mix=melt();
         require((mix&255)>140 && ((mix>>16)&255)>50,"melt mixes the first pigment with the selected colour");
         auto original=pixels;
-        for(int i=jellyStart;i<brushCount;++i) {
+        for(int i=jellyStart;i<pixelStart;++i) {
             Style tool{Brush(i),0,46,255,true};
             jelly.begin();jelly.segment({25,60},{140,60},tool);jelly.commit();
             require(pixels!=original,"Jelly eraser removes pigment");

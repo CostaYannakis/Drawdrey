@@ -30,7 +30,19 @@ Created by **CostaYannakis**.
 | :---: | :---: | :---: |
 | [![The sailboat and reflection selected with resize and rotation handles](docs/screenshots/selection.png)](docs/screenshots/selection.png) | [![Screen mode brightens a pair of citrus leaves](docs/screenshots/blending.png)](docs/screenshots/blending.png) | [![An eightfold floral pattern drawn with the radial guide](docs/screenshots/guides.png)](docs/screenshots/guides.png) |
 
-## New in 1.7 · Jelly brushes
+## New in 1.8 · Pixel art and steadier lines
+
+Choose **New canvas → Pixel art** and pick **32**, **64**, **128**, **256** or **300** for a square canvas. Start at **64** for a sprite or **300** for a landscape. Drawings up to 300 pixels on both sides open with a one-pixel pen and eraser. Zoom in to see the pixel grid, then press **P** to hide it.
+
+| Pixel brushes | Pen stabiliser |
+| :---: | :---: |
+| [![Lantern Point, a 128-pixel lighthouse scene with the Pixel brush library](docs/screenshots/pixel-art.png)](docs/screenshots/pixel-art.png) | [![Paired strokes with the same input, unfiltered on the left and stabilised at 72% on the right](docs/screenshots/stabiliser.png)](docs/screenshots/stabiliser.png) |
+
+**For pixel art**, tap the active brush again and choose **Pixel**. All 11 tips draw on whole cells and ignore pen pressure, smoothing and paper texture. Use 100% opacity for solid colour. For single stamps, tap once with a Details brush. Drag to repeat. Pixel brushes also keep the edges sharp when transforming a selection. Choose **Export PNG** for the original size or **Export PNG at 8×** for a larger copy when the output fits the image limits. Neither export includes the grid.
+
+**For steadier lines**, select a Studio or Jelly brush, tap the size in the top bar and adjust **Stabiliser**. The mint line in the preview shows the effect on a wobbly stroke. Try **65%** for clean outlines and a lower value for quick sketching. At **0%** the pen follows the input directly. The setting is saved for the next session.
+
+## Jelly brushes
 
 Tap the active brush again and choose **Jelly** at the top of the library. The 30 new brushes are built into Drawdrey. **Studio** holds the original 40. Both collections work with Brush, Smudge and Eraser.
 
@@ -73,7 +85,7 @@ Tap the size in the top bar for **Pen pressure**. Choose **Light** to get fuller
 
 ## Brushes and textures
 
-Tap the active Brush, Smudge or Eraser to open its library. Each brush remembers its own size for the session. Paper, Linen and Speckle change the surface of freehand strokes. None restores the brush's original texture. The previews reflect the selected texture.
+Tap the active Brush, Smudge or Eraser to open its library. There are 81 tips. Each brush remembers its size for the session. In Studio and Jelly, Paper, Linen and Speckle change the surface of freehand strokes. None restores the brush's original texture. The previews reflect the selected texture.
 
 | Group | Brushes |
 | --- | --- |
@@ -91,6 +103,9 @@ Tap the active Brush, Smudge or Eraser to open its library. Each brush remembers
 | Jelly · Shading | Air blush, Velvet shade, Colour melt, Milk veil, Rim light |
 | Jelly · Highlights | Wet shine, Lip glints, Eye lights, Gloss comb, Satin glow |
 | Jelly · Sprinkles | Sugar dust, Crumbs, Jelly hearts, Bubbles, Gem drops |
+| Pixel · Lines | Thin pixel, Medium pixel, Big pixel |
+| Pixel · Scatter | Big scatter, Small scatter, Dense scatter, Round scatter |
+| Pixel · Details | Leaf, Foliage, Flower, Sparkle |
 
 ## Artwork and files
 
@@ -112,6 +127,7 @@ Tap the active Brush, Smudge or Eraser to open its library. Each brush remembers
 | Undo, redo | Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z |
 | New, open, save, save a copy, export PNG | Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S, Ctrl+E |
 | Brush size | [ and ] |
+| Toggle the pixel grid | P |
 | Pan | Space + drag or middle button |
 | Pick a colour | Right mouse button |
 | Fit page, focus, tips | 0, Tab, F1 |
@@ -133,7 +149,7 @@ Add `/TASKS=desktopicon` to the installer arguments to create a desktop shortcut
 
 Use the x64 MSVC C++ Build Tools from Visual Studio 2019 or newer. Run `build.cmd` from the project root. On the first build, `sdk.ps1` fetches two pinned Windows SDK NuGet packages into `.build`, verifies their SHA-256 hashes and extracts headers, libraries and tools locally. Use `build.cmd stage` to compile to `.build/Drawdrey.exe` while the main app is open. The executable statically links the C++ runtime. The optional icon generator needs Python 3.8 or newer. The ICO file is already supplied.
 
-Run `test.ps1` in PowerShell after building. The tests cover 280 brush and texture combinations, simulate pressure, tilt and touch gestures, exercise a hidden native window, save and reload images and projects, and render interface previews. The tests write files in `tests/output`. They do not exercise a physical stylus or measure end-to-end input latency.
+Run `test.ps1` in PowerShell after building. The tests cover 280 Studio and Jelly brush and texture combinations, all 11 pixel brushes, exact PNG scaling and pen stabilisation. They simulate pressure, tilt and touch gestures, exercise a hidden native window, save and reload images and projects, and render interface previews. The tests write files in `tests/output`. They do not exercise a physical stylus or measure end-to-end input latency.
 
 Run `.\installer.ps1` after building to create `.build\Drawdrey-Setup.exe`. It downloads the pinned Tools.InnoSetup 7.1.1 NuGet archive, verifies its SHA-256 digest and runs the compiler locally. On a clean Windows account, run `.\tests\installer.ps1` to exercise silent install, version reporting, reinstall and uninstall in a temporary folder. This test creates and removes a real Start menu shortcut and Installed apps entry. It stops if either already exists. Pass `-Stage` to both scripts for a staged build.
 

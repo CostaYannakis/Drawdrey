@@ -12,9 +12,23 @@ enum class Brush { Ink, Pencil, Marker, Air, Paint, Charcoal, Chalk, Crayon, Pas
                    Solid, DewPaint, Cream, TintWash, Puddle,
                    AirBlush, Velvet, Melt, Veil, Rim,
                    WetShine, LipGlints, EyeLight, GlossComb, Satin,
-                   Sugar, Crumbs, Hearts, Bubbles, Gems, Count };
+                   Sugar, Crumbs, Hearts, Bubbles, Gems,
+                   ThinPixel, MediumPixel, BigPixel,
+                   BigScatter, SmallScatter, DenseScatter, RoundScatter,
+                   Leaf, Foliage, Flower, Sparkle, Count };
 constexpr int brushCount=int(Brush::Count),groupSize=5;
 constexpr int jellyStart=int(Brush::Jelly),jellyGroup=jellyStart/groupSize;
+constexpr int pixelStart=int(Brush::ThinPixel),pixelGroup=pixelStart/groupSize;
+constexpr int groupOf(int tip) {
+    if(tip<pixelStart)return tip/groupSize;
+    return pixelGroup+(tip>=int(Brush::BigScatter))+(tip>=int(Brush::Leaf));
+}
+constexpr int firstTip(int group) {
+    if(group<=pixelGroup)return group*groupSize;
+    return group==pixelGroup+1?int(Brush::BigScatter):group==pixelGroup+2?int(Brush::Leaf):brushCount;
+}
+constexpr int collection(int group) {return group<pixelGroup?(group<jellyGroup?0:1):2;}
+constexpr int collectionStart[]={0,jellyGroup,pixelGroup,pixelGroup+3};
 struct BrushInfo {
     const wchar_t* name;
     float diameter,preview;
@@ -33,15 +47,20 @@ constexpr BrushInfo brushInfo[]={
     {L"Solid fill",58,44},{L"Dewy paint",72,53},{L"Soft cream",46,46},{L"Tint wash",95,58},{L"Puddle wash",102,45},
     {L"Air blush",122,70},{L"Velvet shade",85,55},{L"Colour melt",78,56},{L"Milk veil",110,62},{L"Rim light",36,43},
     {L"Wet shine",17,32},{L"Lip glints",32,41},{L"Eye lights",42,46},{L"Gloss comb",42,44},{L"Satin glow",57,52},
-    {L"Sugar dust",90,61},{L"Crumbs",80,57},{L"Jelly hearts",64,54},{L"Bubbles",74,54},{L"Gem drops",44,52}
+    {L"Sugar dust",90,61},{L"Crumbs",80,57},{L"Jelly hearts",64,54},{L"Bubbles",74,54},{L"Gem drops",44,52},
+    {L"Thin pixel",1,1},{L"Medium pixel",3,3},{L"Big pixel",5,5},
+    {L"Big scatter",15,11},{L"Small scatter",5,5},{L"Dense scatter",9,7},{L"Round scatter",13,11},
+    {L"Leaf",7,5},{L"Foliage",13,9},{L"Flower",7,7},{L"Sparkle",9,9}
 };
 constexpr const wchar_t* brushGroups[]={L"Essentials",L"Dry media",L"Effects",L"Anime",L"Gloss",L"Light",L"Paint",L"Sketch",
-    L"Glaze",L"Linework",L"Colour",L"Shading",L"Highlights",L"Sprinkles"};
+    L"Glaze",L"Linework",L"Colour",L"Shading",L"Highlights",L"Sprinkles",
+    L"Lines",L"Scatter",L"Details"};
 static_assert(jellyStart%groupSize==0);
 static_assert(sizeof(brushInfo)/sizeof(BrushInfo)==brushCount);
-static_assert(sizeof(brushGroups)/sizeof(*brushGroups)*groupSize==brushCount);
+static_assert(pixelStart%groupSize==0 && sizeof(brushGroups)/sizeof(*brushGroups)==collectionStart[3]);
 
 namespace media {
+inline bool pixel(Brush b) {return b>=Brush::ThinPixel && b<Brush::Count;}
 inline float sat(float t) {return clamp(t,0.f,1.f);}
 inline float sq(float t) {return t*t;}
 inline float peak(float t,float span) {return sat(1-std::abs(t)/span);}

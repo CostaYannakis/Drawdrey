@@ -22,6 +22,28 @@ smudge strength. The eyedropper between them picks a colour. With a
 Windows Ink pressure pen, press harder for a wider stroke. Tap the
 pixel size in the top bar and choose Light if you prefer a light touch.
 
+Steadier lines
+--------------
+With a Studio or Jelly brush, tap the size in the top bar. Move
+Stabiliser to the right for smoother lines. Try 65% for outlines.
+Watch the mint curve in the preview. Drag all the way left for direct
+input. Drawdrey remembers this setting.
+
+Pixel art
+---------
+Tap the drawing name, choose New canvas and pick a number under Pixel
+art. Try 64 for a 64 x 64 sprite or 300 for a larger scene. The first
+brush and eraser are one pixel wide. Zoom in for the grid. Press P to
+hide it, or tap Pixel grid in the brush library.
+
+On any canvas, tap the active brush and choose Pixel. Lines has three
+square pens. Scatter adds specks and texture. Open Details for leaves,
+foliage, flowers and sparkles. Tap once for a stamp or drag to repeat.
+Pixel brushes use whole cells and bypass pen smoothing and pressure.
+
+Export PNG keeps the canvas size. Export PNG at 8x makes a larger copy
+for sharing small drawings. Both keep the pixel edges sharp.
+
 Jelly brushes
 -------------
 Tap the active brush again, choose Jelly at the top, then pick a group.

@@ -13,16 +13,17 @@
 
 namespace ui {
 using std::to_wstring;
+#include "stabiliser.h"
 enum class Tool { Brush, Erase, Fill, Pick, Shapes, Hand, Smudge };
 enum class Panel { None, File, New, Brushes, Color, Shapes, Layer, Help, About, Layers, Zoom, Settings, BlendList, Guides };
 enum class Cmd {
     None, Block, File, New, Open, Save, SaveAs, Export, Undo, Redo, Focus, Help, Tool,
     Brushes, Brush, Size, Opacity, Color, Swatch, SV, Hue, Shape, Shapes, Pressure,
     Add, Layer, More, Visibility, Paper, Scroll, LayerOpacity, Duplicate, Up, Down, Merge, Delete, Clear,
-    ZoomOut, ZoomIn, Fit, Actual, NewSize, Close, Smooth, Mirror, Touch, Layers, Zoom, Settings,
+    ZoomOut, ZoomIn, Fit, Actual, NewSize, Close, Stabilise, Mirror, Touch, Layers, Zoom, Settings,
     Collection, BrushGroup, Texture, Update, Recent, AlphaLock, SwapSide, Hold, SideSize, SideOpacity,
     Insert, Select, SelectKind, Reselect, Apply, Cancel, FlipX, FlipY, Turn, CopyArea, RemoveArea,
-    BlendList, BlendMode, Clip, Guides, Grid, Response, About, Project, GetInstaller
+    BlendList, BlendMode, Clip, Guides, Grid, PixelGrid, Response, About, Project, GetInstaller
 };
 struct Hit {
     Cmd id=Cmd::None;
@@ -38,7 +39,8 @@ constexpr const wchar_t* guideNames[]={L"Off",L"Vertical",L"Horizontal",L"Quadra
 constexpr const wchar_t* shapeName[]={L"Line",L"Ellipse",L"Rectangle"};
 constexpr const wchar_t* toolName[]={L"Brush",L"Eraser",L"Fill",L"Picker",L"Shapes",L"Pan",L"Smudge"};
 constexpr const wchar_t* sizes[]={L"Fit window",L"Landscape",L"Portrait",L"Square",L"Full HD",L"4K UHD"};
-constexpr int dimensions[][2]={{0,0},{1600,1200},{1200,1600},{2400,2400},{1920,1080},{3840,2160}};
+constexpr int dimensions[][2]={{0,0},{1600,1200},{1200,1600},{2400,2400},{1920,1080},{3840,2160},
+    {32,32},{64,64},{128,128},{256,256},{300,300}};
 constexpr Icon tools[]={Icon::Pen,Icon::Eraser,Icon::Fill,Icon::Pick,Icon::Shapes,Icon::Hand,Icon::Smudge};
 struct App : Graphics {
     HWND hwnd=nullptr;
@@ -66,8 +68,10 @@ struct App : Graphics {
     bool tooltip=false;
     bool rightSide=false,holdGestures=true;
     int mirror=0;
-    bool grid=false;
-    bool focus=false,pressure=true,smooth=true,touchDraw=false;
+    bool grid=false,pixelGrid=false;
+    bool focus=false,pressure=true,touchDraw=false;
+    int stabilisation=45,oldStabilisation=45;
+    Stabiliser stabiliser;
     bool dialog=false,tracking=false,testing=false,installedCopy=false;
     Tool tool=Tool::Brush,previous=Tool::Brush;
     int response=2;
@@ -83,6 +87,8 @@ struct App : Graphics {
         return result;
     }();
     float eraserSize=48,smudgeSize=84;
+    int pixelEraser=pixelStart;
+    float pixelEraseSize=1;
     int smudgeOpacity=74,eraserTip=0,smudgeTip=int(Brush::Air);
     Grain eraserGrain=Grain::None,smudgeGrain=Grain::None;
     vector<U> recent;
@@ -109,15 +115,19 @@ struct App : Graphics {
     Point start,last,raw,anchor,snapA,snapB,snapEnd;
     vector<Point> strokePath,taperPath;
     bool tapering=false;
-    void finishTaper(Point end);
+    void finishTaper();
+    void inkTo(Point p,bool finish);
     Shape snapped=Shape::Line;
     Style activeStyle;
     float originX=0,originY=0;
     ULONGLONG penTime=0,lastFrame=0;
     bool modified() const { return saved!=doc.state; }
-    float& diameter() { return tool==Tool::Erase?eraserSize:tool==Tool::Smudge?smudgeSize:brushSize[brush]; }
+    bool pixelArt() const {return brush>=pixelStart;}
+    float& eraseSize() {return pixelArt()?pixelEraseSize:eraserSize;}
+    int& eraseTip() {return pixelArt()?pixelEraser:eraserTip;}
+    float& diameter() { return tool==Tool::Erase?eraseSize():tool==Tool::Smudge?smudgeSize:brushSize[brush]; }
     int& strength() { return tool==Tool::Erase?eraserOpacity:tool==Tool::Smudge?smudgeOpacity:opacity; }
-    int& tip() { return tool==Tool::Erase?eraserTip:tool==Tool::Smudge?smudgeTip:brush; }
+    int& tip() { return tool==Tool::Erase?eraseTip():tool==Tool::Smudge?smudgeTip:brush; }
     Grain& texture() { return tool==Tool::Erase?eraserGrain:tool==Tool::Smudge?smudgeGrain:grain; }
     bool usesTip() const { return tool==Tool::Brush || tool==Tool::Erase || tool==Tool::Smudge; }
     void remember(U c) {
@@ -192,7 +202,7 @@ struct App : Graphics {
     }
     void view(float z,float x,float y,float turn=0) {
         float old=zoom;
-        zoom=clamp(z,.18f,max(16.f,8.f/fit));
+        zoom=clamp(z,min(.18f,1.f/(dpi*fit)),max(16.f,(pixelArt()?64.f:8.f)/fit));
         float dx=x-mx(work)-panX,dy=y-my(work)-panY;
         float c=std::cos(turn),s=std::sin(turn);
         rotation=std::remainder(rotation+turn,2*pi);
@@ -220,6 +230,11 @@ struct App : Graphics {
         path=std::move(file); name=std::move(label); saved=unsaved?0:doc.state;
         thumbState=0; bitmap.Reset(); panel=Panel::None;
         focus=false; first=0; mirror=0;grid=false;area=Selection{}; setTool(Tool::Brush);
+        pixelGrid=max(doc.w,doc.h)<=300;
+        if(pixelGrid) {
+            brush=pixelStart;brushSize[brush]=1;opacity=100;
+            pixelEraser=pixelStart;pixelEraseSize=1;
+        } else if(pixelArt())brush=0;
         center(); reveal(); changed();
     }
     void hit(Cmd id,R r,int v=0) { hits.push_back({id,v,r}); }
@@ -272,7 +287,7 @@ struct App : Graphics {
     void tick();
     void checkUpdate();
     void pollUpdates();
-    bool save(bool saveAs=false,bool exporting=false);
+    bool save(bool saveAs=false,bool exporting=false,int exportScale=1);
     bool confirm();
     void open(wstring chosenPath=L"");
     LRESULT message(UINT msg,WPARAM w,LPARAM l);

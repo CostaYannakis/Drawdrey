@@ -18,6 +18,7 @@ inline void require(bool passed,const char* label) {
     if(!passed)throw std::runtime_error(label);
 }
 #include "brushes.h"
+#include "pen-pixel.h"
 inline void windowTest() {
     App live;live.init();
     live.replace(Picture::blank(1600,1200));
@@ -234,7 +235,7 @@ void App::runTests(const wstring& out) {
     {
         Document tips;tips.reset(Picture::blank(320,104));
         vector<U> fingerprints;
-        for(int tip=0;tip<brushCount;tip++)for(int texture=0;texture<4;texture++){
+        for(int tip=0;tip<pixelStart;tip++)for(int texture=0;texture<4;texture++){
             tips.begin();
             tips.segment({32,47,.4f},{288,58,1},{Brush(tip),0x307690,46,240,false,Grain(texture)});
             tips.commit();
@@ -498,6 +499,7 @@ void App::runTests(const wstring& out) {
     try {updates::install(targetFile,sample,updates::read(targetFile,50));}catch(...){rejected=true;}
     require(rejected,"older build rejected");
     brushTests(out);
+    penPixelTests(out);
     windowTest();
     auto log=out+L"\\results.txt";
     FILE* f=nullptr; _wfopen_s(&f,log.c_str(),L"w");

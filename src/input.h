@@ -1,13 +1,13 @@
 #pragma once
-bool App::save(bool saveAs,bool exporting) {
+bool App::save(bool saveAs,bool exporting,int exportScale) {
     dialog=true;
     wstring file=exporting||saveAs?L"":path;
-    if (file.empty()) file=files::choose(hwnd,exporting?files::Export:files::Save,name);
+    if (file.empty()) file=files::choose(hwnd,exporting?files::Export:files::Save,exportScale==8?name+L" 8x":name);
     dialog=false;
     if (file.empty()) return false;
     try {
         if (exporting) {
-            doc.composite(); files::png(file,doc.w,doc.h,doc.merged.data());
+            doc.composite(); files::png(file,doc.w,doc.h,doc.merged.data(),exportScale);
             toast(L"PNG exported");
         } else {
             files::save(doc,file); path=file; name=files::title(file); saved=doc.state;
@@ -49,21 +49,24 @@ void App::open(wstring file) {
 void App::preferences(bool write,const wstring& file) {
     if(file.empty())return;
     try {
-        constexpr U version=1;
+        constexpr U version=2;
         if(write) {
             files::replace(file,[&](files::File& f){
                 f.put(version);
-                f.put(U(rightSide)|(U(holdGestures)<<1)|(U(touchDraw)<<2)|(U(pressure)<<3)|(U(smooth)<<4)|(U(response==2?0:response)<<5));
+                f.put(U(rightSide)|(U(holdGestures)<<1)|(U(touchDraw)<<2)|(U(pressure)<<3)|(U(stabilisation>0)<<4)|(U(response==2?0:response)<<5));
+                f.put(stabilisation);
             });
         } else if(files::exists(file)) {
             files::File f;
             f.h=CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
-            if(f.get()!=version)return;
+            U format=f.get();
+            if(format!=1 && format!=version)return;
             U flags=f.get();
-            if(flags>127)return;
+            U amount=format==1?((flags&16)?45u:0u):f.get();
+            if(flags>127 || amount>100)return;
             response=(flags>>5)?int(flags>>5):2;
             rightSide=(flags&1)!=0;holdGestures=(flags&2)!=0;touchDraw=(flags&4)!=0;
-            pressure=(flags&8)!=0;smooth=(flags&16)!=0;
+            pressure=(flags&8)!=0;stabilisation=int(amount);
         }
     } catch(...) {
         if(write)toast(L"Preferences apply to this window only");
@@ -86,7 +89,7 @@ void App::action(Hit h) {
     case Cmd::Insert:insertImage();break;
     case Cmd::Save:save();break;
     case Cmd::SaveAs:save(true);break;
-    case Cmd::Export:save(false,true);break;
+    case Cmd::Export:save(false,true,i==8?8:1);break;
     case Cmd::Help:panel=Panel::Help;break;
     case Cmd::About:panel=Panel::About;break;
     case Cmd::Project:case Cmd::GetInstaller:{
@@ -98,6 +101,7 @@ void App::action(Hit h) {
         break;}
     case Cmd::Guides:panel=Panel::Guides;break;
     case Cmd::Grid:grid=!grid;panel=was;break;
+    case Cmd::PixelGrid:pixelGrid=!pixelGrid;panel=was;break;
     case Cmd::Clip:
         if(doc.active || doc.current().clipped)
             doc.properties(doc.active,doc.current().visible,doc.current().opacity,false,true);
@@ -119,13 +123,16 @@ void App::action(Hit h) {
     case Cmd::Shapes:panel=Panel::Shapes;break;
     case Cmd::Brushes:panel=Panel::Brushes;break;
     case Cmd::Collection:
-        if((groupIndex>=jellyGroup)!=(i==1))
-            groupIndex=((tip()>=jellyStart)==(i==1))?tip()/groupSize:(i?jellyGroup:0);
+        if(collection(groupIndex)!=i)
+            groupIndex=collection(groupOf(tip()))==i?groupOf(tip()):collectionStart[i];
         panel=Panel::Brushes;break;
     case Cmd::BrushGroup:groupIndex=i;panel=Panel::Brushes;break;
     case Cmd::Texture:texture()=Grain(i);panel=Panel::Brushes;break;
     case Cmd::Shape:setTool(Tool::Shapes);shape=i;break;
-    case Cmd::Brush:tip()=i;break;
+    case Cmd::Brush:
+        tip()=i;
+        if(i>=pixelStart && tool!=Tool::Brush)diameter()=brushInfo[i].diameter;
+        break;
     case Cmd::Color:if(was!=Panel::Color)panel=Panel::Color;break;
     case Cmd::Settings:if(was!=Panel::Settings)panel=Panel::Settings;break;
     case Cmd::Layers:if(was!=Panel::Layers) {reveal();panel=Panel::Layers;}break;
@@ -151,7 +158,6 @@ void App::action(Hit h) {
     case Cmd::Duplicate:doc.addLayer(true);break;
     case Cmd::Pressure:pressure=!pressure;panel=was;break;
     case Cmd::Response:pressure=i!=0;if(pressure)response=i;panel=was;break;
-    case Cmd::Smooth:smooth=!smooth;panel=was;break;
     case Cmd::Mirror:mirror=i;panel=was;break;
     case Cmd::Touch:touchDraw=!touchDraw;panel=was;break;
     case Cmd::ZoomIn:view(zoom*1.25f,mx(work),my(work));panel=was;break;
@@ -160,9 +166,9 @@ void App::action(Hit h) {
     case Cmd::Actual:view(1/(fit*dpi),mx(work),my(work));break;
     default:break;
     }
-    if(!testing && (h.id==Cmd::SwapSide || h.id==Cmd::Hold || h.id==Cmd::Touch || h.id==Cmd::Pressure || h.id==Cmd::Response || h.id==Cmd::Smooth))
+    if(!testing && (h.id==Cmd::SwapSide || h.id==Cmd::Hold || h.id==Cmd::Touch || h.id==Cmd::Pressure || h.id==Cmd::Response))
         preferences(true,files::dataPath(L"Preferences.bin"));
-    if(panel==Panel::Brushes && was!=Panel::Brushes)groupIndex=tip()/groupSize;
+    if(panel==Panel::Brushes && was!=Panel::Brushes)groupIndex=groupOf(tip());
     if(was==Panel::BlendList && h.id==Cmd::Close)panel=Panel::Layer;
     if(was==Panel::Layer && (h.id==Cmd::Up || h.id==Cmd::Down || h.id==Cmd::Duplicate ||
        h.id==Cmd::Merge || h.id==Cmd::Close || h.id==Cmd::Delete)) panel=Panel::Layers;
@@ -176,6 +182,7 @@ void App::adjust(float x,float y) {
         t=clamp((r.bottom-y-12)/(height(r)-24),0.f,1.f);
     switch(drag.id) {
     case Cmd::SideSize:case Cmd::Size:diameter()=1.f+ir(199*t*t);break;
+    case Cmd::Stabilise:stabilisation=ir(100*t);break;
     case Cmd::SideOpacity:case Cmd::Opacity:strength()=max(1,ir(100*t));break;
     case Cmd::LayerOpacity:doc.current().opacity=ir(255*t);doc.dirty=doc.all();break;
     case Cmd::SV:{
@@ -192,14 +199,11 @@ void App::adjust(float x,float y) {
 }
 // When the pen lifts the final distance is known. Redraw the saved path
 // into the same edit so short flicks and mouse strokes can taper at both ends.
-void App::finishTaper(Point end) {
-    taperPath.push_back(raw);taperPath.push_back(end);
+void App::finishTaper() {
     float length=0;
     auto distance=[](Point a,Point b){return std::hypot(b.x-a.x,b.y-a.y);};
     for(size_t i=1;i<taperPath.size();++i)length+=distance(taperPath[i-1],taperPath[i]);
-    if(length<max(4.f,activeStyle.size*.45f)) {
-        segment(last,raw);segment(raw,end);return;
-    }
+    if(length<max(4.f,activeStyle.size*.45f))return;
     float span=min(length*.40f,max(7.f,activeStyle.size*1.55f));
     auto tapered=[&](Point p,float d) {
         float t=media::sat(min(d,length-d)/span);
@@ -232,10 +236,19 @@ void App::finishTaper(Point end) {
         drawTo(next);travelled=next;
     }
 }
+void App::inkTo(Point p,bool finish) {
+    stabiliser.push(p,finish,[&](Point next) {
+        if(tapering) {
+            if(taperPath.size()<8192)taperPath.push_back(next);
+            else tapering=false;
+        }
+        segment(last,next);last=next;
+    });
+}
 void App::segment(Point p,Point q) {
     int lane=0;
     auto stroke=[&]() {
-        if(tool==Tool::Smudge && !activeStyle.erase)doc.smudge(p,q,activeStyle);
+        if(tool==Tool::Smudge && !activeStyle.erase)doc.smudge(p,q,activeStyle,lane++);
         else doc.segment(p,q,activeStyle,lane++);
     };
     stroke();
@@ -281,8 +294,8 @@ void App::down(float x,float y,float pressureValue,bool eraser,int button,P tilt
             drag.id=r<=width(svBox)/2+4?Cmd::SV:Cmd::Hue;
         }
         if(drag.id==Cmd::SideSize || drag.id==Cmd::SideOpacity || drag.id==Cmd::Size || drag.id==Cmd::Opacity || drag.id==Cmd::LayerOpacity ||
-           drag.id==Cmd::SV || drag.id==Cmd::Hue) {
-            mode=Slider;layerStart=doc.current().opacity;adjust(x,y);
+           drag.id==Cmd::SV || drag.id==Cmd::Hue || drag.id==Cmd::Stabilise) {
+            mode=Slider;layerStart=doc.current().opacity;oldStabilisation=stabilisation;adjust(x,y);
         } else if (drag.id!=Cmd::Block) mode=Click;
         repaint();return;
     }
@@ -298,17 +311,19 @@ void App::down(float x,float y,float pressureValue,bool eraser,int button,P tilt
     bool erase=eraser || tool==Tool::Erase;
     if(erase && doc.current().alphaLock) {toast(L"Turn off Alpha Lock to erase on this layer");return;}
     reverse=eraser;
-    activeStyle={Brush(erase?eraserTip:tip()),chosen,erase?eraserSize:diameter(),
+    activeStyle={Brush(erase?eraseTip():tip()),chosen,erase?eraseSize():diameter(),
                  ir((erase?eraserOpacity:strength())*2.55f),erase,erase?eraserGrain:texture()};
     raw=local(x,y,force(pressureValue));
     raw.tx=tilt.x;raw.ty=tilt.y;
     anchor=start=last=raw;
+    bool pixel=media::pixel(activeStyle.brush);
+    stabiliser.reset(start,magnification(),pixel || tool==Tool::Smudge?0:stabilisation);
     if(!erase && tool==Tool::Fill) { mode=Filling;return; }
     tapering=tool==Tool::Brush && !erase && media::tapered(activeStyle.brush);
     taperPath.clear();
     if(tapering)taperPath.push_back(start);
     strokePath.clear();stillSince=GetTickCount64();
-    if(tool==Tool::Brush && holdGestures && !erase && !mirror)strokePath.push_back(start);
+    if(tool==Tool::Brush && holdGestures && !erase && !mirror && !pixel)strokePath.push_back(start);
     doc.begin();
     if(!erase && tool==Tool::Shapes) mode=Shaping;
     else { mode=Stroke;segment(start,start); }
@@ -349,13 +364,9 @@ void App::move(float x,float y,float p,P tilt) {
             }
             float dx=q.x-last.x,dy=q.y-last.y;
             float dist=std::sqrt(dx*dx+dy*dy)*magnification();
-            if(tool==Tool::Smudge && !activeStyle.erase && dist<magnification()*max(1.f,activeStyle.size*.08f*q.p))return;
-            if (smooth && tool!=Tool::Smudge) q=last.mix(q,clamp(.44f+dist*.027f,.44f,.97f));
-            if(tapering) {
-                if(taperPath.size()<8192)taperPath.push_back(q);
-                else tapering=false;
-            }
-            segment(last,q);last=q;
+            if(tool==Tool::Smudge && !activeStyle.erase && !media::pixel(activeStyle.brush) &&
+                dist<magnification()*max(1.f,activeStyle.size*.08f*q.p))return;
+            inkTo(q,false);
         }
     }
     repaint();
@@ -371,16 +382,16 @@ void App::up(float x,float y,bool cancel) {
         else if (old==Stroke) {
             Point end=local(x,y,raw.p);
             end.tx=raw.tx;end.ty=raw.ty;
-            if(tapering)finishTaper(end);
-            else {
-                segment(last,raw);
-                if(abs(end.x-raw.x)+abs(end.y-raw.y)>.05f)segment(raw,end);
-            }
+            inkTo(end,true);
+            if(tapering)finishTaper();
         } else if(old==Snapped)drawSnap(local(x,y));
         else doc.shape(start,local(x,y),activeStyle,Shape(shape));
         doc.commit();
         if(doc.state!=before && !activeStyle.erase && tool!=Tool::Smudge)remember(activeStyle.color);
         changed();
+    } else if(old==Slider && drag.id==Cmd::Stabilise) {
+        if(cancel)stabilisation=oldStabilisation;
+        else if(!testing)preferences(true,files::dataPath(L"Preferences.bin"));
     } else if(old==Slider && (drag.id==Cmd::Hue || drag.id==Cmd::SV)) {
         if(!cancel)remember(chosen);
     } else if(old==Slider && drag.id==Cmd::LayerOpacity) {
@@ -433,6 +444,7 @@ void App::key(WPARAM code) {
     case VK_TAB:action({Cmd::Focus});break;
     case 'V':action({Cmd::Select});break;
     case 'D':action({Cmd::Guides});break;
+    case 'P':action({Cmd::PixelGrid});break;
     case 'B':setTool(Tool::Brush);break;
     case 'S':setTool(Tool::Smudge);break;
     case 'E':setTool(Tool::Erase);break;

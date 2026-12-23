@@ -168,15 +168,17 @@ inline Picture importImage(const wstring& path) {
     d.white=std::all_of(pixels.begin(),pixels.end(),[](U c) { return (c>>24)==255; });
     return d;
 }
-inline void png(const wstring& path,int w,int h,const U* pixels) {
+inline void png(const wstring& path,int w,int h,const U* pixels,int factor=1) {
+    check(factor==1 || (factor==8 && Picture::valid(w*8,h*8,1)));
+    int outputWidth=w*factor;
     ComPtr<IStream> stream; hr(CreateStreamOnHGlobal(nullptr,TRUE,&stream));
     ComPtr<IWICBitmapEncoder> enc; hr(codec->CreateEncoder(GUID_ContainerFormatPng,nullptr,&enc));
     hr(enc->Initialize(stream.Get(),WICBitmapEncoderNoCache));
     ComPtr<IWICBitmapFrameEncode> frame; hr(enc->CreateNewFrame(&frame,nullptr));
-    hr(frame->Initialize(nullptr)); hr(frame->SetSize(w,h));
+    hr(frame->Initialize(nullptr)); hr(frame->SetSize(outputWidth,h*factor));
     WICPixelFormatGUID format=GUID_WICPixelFormat32bppBGRA;
     hr(frame->SetPixelFormat(&format)); check(format==GUID_WICPixelFormat32bppBGRA);
-    vector<U> row(w);
+    vector<U> row(outputWidth);
     for (int j=0;j<h;j++) {
         for (int i=0;i<w;i++) {
             U c=pixels[j*w+i],a=c>>24;
@@ -184,9 +186,10 @@ inline void png(const wstring& path,int w,int h,const U* pixels) {
                 auto straight=[&](int s) { return ((((c>>s)&255)*255+a/2)/a)<<s; };
                 c=(a<<24)|straight(16)|straight(8)|straight(0);
             }
-            row[i]=c;
+            std::fill_n(row.data()+i*factor,factor,c);
         }
-        hr(frame->WritePixels(1,w*4,w*4,reinterpret_cast<BYTE*>(row.data())));
+        for(int n=0;n<factor;++n)
+            hr(frame->WritePixels(1,outputWidth*4,outputWidth*4,reinterpret_cast<BYTE*>(row.data())));
     }
     hr(frame->Commit()); hr(enc->Commit());
     STATSTG stat{}; hr(stream->Stat(&stat,STATFLAG_NONAME));

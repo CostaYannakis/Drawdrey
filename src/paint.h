@@ -261,6 +261,7 @@ class Document : public Picture {
         layer.pixels[i]=s.erase?scale(base,255-alpha):
             layer.alphaLock?tint(base,color,alpha):over(scale(0xff000000u|color,alpha),base);
     }
+    #include "pixel.h"
     void stamp(Point p,float size,const Style& s,float opacity,bool star) {
         float r=max(.8f,size);
         Box q{max(0,int(p.x-r)),max(0,int(p.y-r)),min(w,int(p.x+r)+1),min(h,int(p.y+r)+1)};
@@ -576,9 +577,21 @@ public:
     }
     // Pull pigment along the stroke. Scan against the direction of travel so
     // every dab reads the previous pixels without copying the entire footprint.
-    void smudge(Point a,Point b,Style s) {
+    void smudge(Point a,Point b,Style s,int lane=0) {
         if(!editing)return;
         auto& layer=current();
+        if(media::pixel(s.brush)) {
+            // Carry one sampled swatch instead of softening neighbouring cells.
+            Track& track=tracks[lane];
+            if(!track.pickup && a.x>=0 && a.y>=0 && a.x<w && a.y<h)
+                track.pickup=layer.pixels[int(a.y)*w+int(a.x)];
+            U c=track.pickup,alpha=c>>24;
+            if(!alpha || (a.x==b.x && a.y==b.y))return;
+            auto channel=[&](int k){return ((((c>>k)&255)*255+alpha/2)/alpha)<<k;};
+            s.color=channel(16)|channel(8)|channel(0);
+            s.alpha=times(s.alpha,alpha);
+            pixelStroke(a,b,s,track);return;
+        }
         float dx=b.x-a.x,dy=b.y-a.y,d=std::hypot(dx,dy);
         if(d<.5f)return;
         float spacing=max(1.f,s.size*.085f*min(a.p,b.p));
@@ -631,6 +644,7 @@ public:
     // One mask per stroke keeps translucent ink even through overlapping input samples.
     void segment(Point a, Point b, Style s,int lane=0) {
         if (!editing || (current().alphaLock && s.erase)) return;
+        if(media::pixel(s.brush)) {pixelStroke(a,b,s,tracks[lane]);return;}
         if(s.brush>=Brush::GPen) {paintTip(a,b,s,tracks[lane]);return;}
         float r0=max(.5f,s.size*.5f*a.p), r1=max(.5f,s.size*.5f*b.p);
         float dx=b.x-a.x, dy=b.y-a.y, rr=max(r0,r1)+.8f;
@@ -684,7 +698,7 @@ public:
     }
     void shape(Point a, Point b, Style s, Shape kind,bool keepTip=false) {
         previewReset();
-        if(!keepTip){s.brush=Brush::Ink;s.grain=Grain::None;}
+        if(!keepTip){s.brush=media::pixel(s.brush)?Brush::ThinPixel:Brush::Ink;s.grain=Grain::None;}
         a.p=b.p=1.f;
         if (kind==Shape::Line) { segment(a,b,s); return; }
         if (kind==Shape::Rect) {

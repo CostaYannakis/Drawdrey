@@ -105,7 +105,7 @@ struct Selection {
         if(!fx && !fy)return at(x,y);
         return blend(blend(at(x,y),at(x+1,y),fx),blend(at(x,y+1),at(x+1,y+1),fx),fy);
     }
-    void render(Document& doc,bool remove=false,bool dragging=false) {
+    void render(Document& doc,bool remove=false,bool dragging=false,bool pixelArt=false) {
         if(!ready() || (!refresh && !remove))return;
         auto& original=doc.current().pixels;
         for(int y=previous.t;y<previous.b;++y) {
@@ -148,7 +148,7 @@ struct Selection {
                     float u=(c*a+s*b)*ix+(width()-1)*.5f,v=(c*b-s*a)*iy+(height()-1)*.5f;
                     if(u<=-1 || v<=-1 || u>=width() || v>=height())continue;
                     U src;
-                    if(fast) {
+                    if(fast || pixelArt) {
                         int sx=ir(u),sy=ir(v);
                         if(sx<0 || sx>=width() || sy<0 || sy>=height())continue;
                         src=pixels[sy*width()+sx];

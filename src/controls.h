@@ -94,6 +94,21 @@ void App::feedback() {
 }
 void App::guides() {
     float cx=mx(paper),cy=my(paper);
+    if(pixelGrid && magnification()*dpi>=7) {
+        // Limit the overlay to the visible part of a zoomed or rotated page.
+        float l=float(doc.w),t=float(doc.h),r=0,b=0;
+        for(auto p:{local(0,0),local(W,0),local(0,H),local(W,H)}) {
+            l=min(l,p.x);r=max(r,p.x);t=min(t,p.y);b=max(b,p.y);
+        }
+        for(int i=max(1,int(l));i<=min(doc.w-1,int(r));++i) {
+            float x=paper.left+i*magnification();
+            line(x,paper.top,x,paper.bottom,0x768392,1/dpi,i%8?.33f:.57f);
+        }
+        for(int j=max(1,int(t));j<=min(doc.h-1,int(b));++j) {
+            float y=paper.top+j*magnification();
+            line(paper.left,y,paper.right,y,0x768392,1/dpi,j%8?.33f:.57f);
+        }
+    }
     if(grid) {
         float step=128*magnification();
         while(step<22)step*=2;

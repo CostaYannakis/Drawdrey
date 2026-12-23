@@ -14,7 +14,7 @@ void App::drawPicture() {
         hr(rt->CreateBitmapBrush(checker.Get(),BitmapBrushProperties(D2D1_EXTEND_MODE_WRAP,D2D1_EXTEND_MODE_WRAP),&bg));
         rt->FillRectangle(paper,bg.Get());
     }
-    if(area.ready())area.render(doc,false,mode==Moving);
+    if(area.ready())area.render(doc,false,mode==Moving,pixelArt());
     Box b=doc.composite(area.ready() && !area.inserting?&area.preview:nullptr);
     if(area.inserting) {
         for(int y=b.t;y<b.b;++y)for(int x=b.l;x<b.r;++x) {
@@ -29,16 +29,17 @@ void App::drawPicture() {
         D2D1_RECT_U q=RectU(b.l,b.t,b.r,b.b);
         hr(bitmap->CopyFromMemory(&q,doc.merged.data()+b.t*doc.w+b.l,doc.w*4));
     }
-    rt->DrawBitmap(bitmap.Get(),paper,1,magnification()*dpi>=4 ?
+    rt->DrawBitmap(bitmap.Get(),paper,1,pixelArt() || magnification()*dpi>=4 ?
                    D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR:D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
     edge(inset(paper,-.5f),0x131417,0,1,.65f);
 }
 
 void App::sample(R r,int type,U tint) {
+    bool pixel=type>=pixelStart;
     U key=tint|(U(texture())<<24);
     if (!samples[type] || sampleColor[type]!=key) {
         samples[type].Reset(); sampleColor[type]=key;
-        Document preview; preview.reset(Picture::blank(384,96)); preview.white=false;
+        Document preview;preview.reset(Picture::blank(pixel?88:384,pixel?23:96));preview.white=false;
         preview.begin();
         Style s{Brush(type),tint,brushInfo[type].preview,255,false,texture()};
         Point a{16,68,.1f};
@@ -52,14 +53,16 @@ void App::sample(R r,int type,U tint) {
                     .12f+.88f*std::sqrt(max(0.f,std::sin(t*pi)))};
                 if(media::stamps(s.brush))p.p=.70f+.30f*std::sin(t*pi);
             }
+            if(pixel)p={6+76*t,11.5f+3.25f*std::sin(2*pi*t)};
             if(i)preview.segment(a,p,s);
             a=p;
         }
         preview.commit(); preview.composite();
-        hr(rt->CreateBitmap(SizeU(384,96),preview.merged.data(),384*4,BitmapProperties(PixelFormat(
+        hr(rt->CreateBitmap(SizeU(preview.w,preview.h),preview.merged.data(),preview.w*4,BitmapProperties(PixelFormat(
             DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED)),&samples[type]));
     }
-    rt->DrawBitmap(samples[type].Get(),r);
+    rt->DrawBitmap(samples[type].Get(),r,1,pixel?D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR:
+                   D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
 }
 void App::thumbnail(R r,int i) {
     if (!thumbs[i]) {
@@ -122,7 +125,8 @@ void App::header() {
     R control=rect(pos,5,154,40);
     group(control,Cmd::Settings,Panel::Settings);
     float x=control.left;
-    dot(x+16,25,clamp(3.f+std::sqrt(diameter())*.48f,3.f,8.f),ink);
+    if(tip()>=pixelStart)fill(rect(x+12,21,8,8),ink);
+    else dot(x+16,25,clamp(3.f+std::sqrt(diameter())*.48f,3.f,8.f),ink);
     text(to_wstring(ir(diameter()))+L" px",rect(x+29,4,51,41),13,ink,500);
     icon(Icon::Opacity,x+92,25,17,secondary,1.8f);
     text(to_wstring(strength())+L"%",rect(x+106,4,46,41),13,ink,500);
@@ -159,7 +163,8 @@ void App::hint() {
     case Cmd::Undo:label=L"Undo  ·  Ctrl Z";break;
     case Cmd::Redo:label=L"Redo  ·  Ctrl Y";break;
     case Cmd::Layers:label=L"Layers";break;
-    case Cmd::Settings:label=L"Size and opacity";break;
+    case Cmd::Settings:label=tip()>=pixelStart?L"Size, opacity and pixel grid":
+        tool==Tool::Smudge?L"Size and strength":L"Size, opacity and stabiliser";break;
     case Cmd::Color:label=L"Colour  ·  Drag to fill";break;
     case Cmd::SideSize:label=L"Size  ·  Drag up or down";break;
     case Cmd::SideOpacity:label=tool==Tool::Smudge?L"Strength":L"Opacity";break;
@@ -244,16 +249,16 @@ void App::popup() {
     float x=toolX,y=58,w=270,h=0;
     switch(panel) {
         case Panel::File:x=8;h=482;break;
-        case Panel::New:w=340;h=380;break;
-        case Panel::Brushes:w=452;x=W-w-10;h=478;break;
+        case Panel::New:w=362;h=475;break;
+        case Panel::Brushes:w=452;x=W-w-10;h=groupIndex>=pixelGroup?405.f:478.f;break;
         case Panel::Color:w=302;x=W-w-10;h=484;break;
         case Panel::Shapes:x=111;h=217;break;
         case Panel::Layer:h=474;x=W-w-10;break;
         case Panel::BlendList:h=420;x=W-w-10;break;
-        case Panel::Guides:h=362;x=10;break;
+        case Panel::Guides:h=405;x=10;break;
         case Panel::Layers:menu=layerCard;layers();return;
         case Panel::Zoom:w=225;x=toolX-240;h=218;break;
-        case Panel::Settings:x=(W-w)/2;h=266;break;
+        case Panel::Settings:x=(W-w)/2;h=tip()>=pixelStart?276.f:tool==Tool::Smudge?266.f:397.f;break;
         case Panel::Help:w=480;h=526;break;
         case Panel::About:w=458;h=330;break;
         default:return;
@@ -269,9 +274,10 @@ void App::popup() {
         button(Cmd::Close,rect(x+w-47,y+10,36,36),Icon::Close,0,true,secondary,18);
     };
     float row=y+12;
+    bool largePng=panel==Panel::File && Picture::valid(doc.w*8,doc.h*8,1);
     auto item=[&](Cmd id,Icon glyph,const wstring& label,const wstring& hint=L"",bool enabled=true,
                   int index=0,bool danger=false) {
-        float step=panel==Panel::Layer?38.f:panel==Panel::File?46.f:49.f;
+        float step=panel==Panel::Layer?38.f:largePng?42.f:panel==Panel::File?46.f:49.f;
         R r=rect(x+10,row,w-20,step-1);
         if(enabled) {
             hit(id,r,index);
@@ -299,6 +305,7 @@ void App::popup() {
         item(Cmd::Save,Icon::Save,L"Save",L"Ctrl S");
         item(Cmd::SaveAs,Icon::Copy,L"Save as…",L"Ctrl Shift S");
         item(Cmd::Export,Icon::Export,L"Export PNG",L"Ctrl E");
+        if(largePng)item(Cmd::Export,Icon::Export,L"Export PNG at 8×",L"",true,8);
         item(Cmd::Guides,Icon::Grid,L"Drawing guides",L"D");
         item(Cmd::Help,Icon::Help,L"Help and preferences",L"F1");
         item(Cmd::Update,Icon::Down,updater.downloading?L"Downloading…":
@@ -339,6 +346,11 @@ void App::popup() {
         slider(x+21,y+48,w-42,Cmd::Size,L"Size",to_wstring(ir(diameter()))+L" px",std::sqrt((diameter()-1)/199));
         slider(x+21,y+111,w-42,Cmd::Opacity,tool==Tool::Smudge?L"Strength":L"Opacity",to_wstring(strength())+L"%",strength()/100.f);
         line(x+20,y+177,x+w-20,y+177,border);
+        if(tip()>=pixelStart) {
+            row=y+184;toggle(Cmd::PixelGrid,L"Pixel grid",pixelGrid);
+            text(L"Fixed width · No smoothing",rect(x+20,y+230,w-36,28),14,secondary);
+            break;
+        }
         text(L"Pen pressure",rect(x+20,y+183,172,25),14,ink,500);
         constexpr const wchar_t* levels[]={L"Off",L"Light",L"Normal",L"Firm"};
         for(int i=0;i<4;++i) {
@@ -346,6 +358,25 @@ void App::popup() {
             bool on=i==(pressure?response:0);
             fill(inset(q,1),on?soft:hot.same(Cmd::Response,i)?hoverBG:chrome,6);
             text(levels[i],q,13,on?accent:secondary,600,Center);
+        }
+        if(tool!=Tool::Smudge) {
+            slider(x+21,y+266,w-42,Cmd::Stabilise,L"Stabiliser",
+                   stabilisation?to_wstring(stabilisation)+L"%":L"Off",stabilisation*.01f);
+            R box=rect(x+18,y+333,w-36,48);
+            fill(box,chrome,6);
+            Stabiliser demo;
+            Point prev{box.left+10,my(box)},lastRaw=prev;
+            demo.reset(prev,1,stabilisation);
+            for(int j=1;j<=52;j++) {
+                float t=j/52.f;
+                Point p{box.left+10+t*(width(box)-20),my(box)+11*std::sin(t*pi*2)+
+                        (j<52?9*(media::noise(j,54)-.5f):0)};
+                line(lastRaw.x,lastRaw.y,p.x,p.y,faint,1,.55f);
+                demo.push(p,j==52,[&](Point q){
+                    line(prev.x,prev.y,q.x,q.y,highlight,2);prev=q;
+                });
+                lastRaw=p;
+            }
         }
         break;}
     case Panel::Zoom:
@@ -355,7 +386,7 @@ void App::popup() {
         item(Cmd::ZoomOut,Icon::Minus,L"Zoom out");break;
     case Panel::New:
         heading(L"New canvas");row=y+55;
-        for(int i=0;i<6;i++) {
+        for(int i=0;i<int(_countof(sizes));i++) {
             R r=rect(x+9,row,w-18,52);hit(Cmd::NewSize,r,i);
             if(hot.same(Cmd::NewSize,i))fill(r,hoverBG,6);
             auto [a,b]=pageSize(i);
@@ -365,18 +396,29 @@ void App::popup() {
             text(to_wstring(a)+L" × "+to_wstring(b),rect(x+w-141,row,118,52),13,secondary,500,Right);
             row+=52;
         }
+        line(x+20,row+3,x+w-20,row+3,border);
+        text(L"Pixel art",rect(x+20,row+10,108,24),15,ink,600);
+        text(L"Square canvas · px",rect(x+125,row+10,w-146,24),13,secondary,500,Right);
+        for(int i=int(_countof(sizes));i<int(_countof(dimensions));i++) {
+            R r=rect(x+16+(i-_countof(sizes))*66,row+42,65,44);
+            hit(Cmd::NewSize,r,i);
+            fill(inset(r,2),hot.same(Cmd::NewSize,i)?hoverBG:soft,6);
+            text(to_wstring(dimensions[i][0]),r,15,accent,600,Center);
+        }
         break;
     case Panel::Brushes:{
         heading(tool==Tool::Erase?L"Eraser brushes":tool==Tool::Smudge?L"Smudge brushes":L"Brush library");
-        bool jelly=groupIndex>=jellyGroup;
-        fill(rect(x+192,y+9,207,39),chrome,8);
-        for(int i=0;i<2;++i) {
-            R r=rect(x+194+102*i,y+11,101,35);
+        int book=collection(groupIndex);
+        bool pixels=book==2;
+        constexpr const wchar_t* tabs[]={L"Studio",L"Jelly",L"Pixel"};
+        fill(rect(x+163,y+9,237,39),chrome,8);
+        for(int i=0;i<3;++i) {
+            R r=rect(x+165+78*i,y+11,77,35);
             hit(Cmd::Collection,r,i);
-            bool on=i==int(jelly);
+            bool on=i==book;
             if(on || hot.same(Cmd::Collection,i))fill(r,on?soft:hoverBG,6);
-            text((i?L"Jelly  ":L"Studio  ")+to_wstring(i?brushCount-jellyStart:jellyStart),
-                r,14,on?accent:ink,600,Center);
+            int count=firstTip(collectionStart[i+1])-firstTip(collectionStart[i]);
+            text(wstring(tabs[i])+L"  "+to_wstring(count),r,13,on?accent:ink,600,Center);
         }
         constexpr const wchar_t* details[]={
             L"Smooth ink",L"Fine grain",L"Translucent",L"Soft fade",L"Fine bristles",
@@ -392,21 +434,23 @@ void App::popup() {
             L"Opaque colour",L"Build up colour",L"Creamy edges",L"Light layers",L"Wet splatter",
             L"Airy tint",L"Fine powder",L"Picks up colour",L"Milky tint",L"Lit edge",
             L"Bright taper",L"Short dashes",L"Twin glints",L"Silky strands",L"Soft sheen",
-            L"Tiny sparkles",L"Rough flecks",L"Glossy hearts",L"Clear centres",L"Cut facets"
+            L"Tiny sparkles",L"Rough flecks",L"Glossy hearts",L"Clear centres",L"Cut facets",
+            L"Single cells",L"Square nib",L"Broad blocks",L"Chunky flecks",L"Fine specks",L"Thick spray",
+            L"Round spray",L"Paired angles",L"Leaf clusters",L"Petals",L"Star glints"
         };
         static_assert(_countof(details)==brushCount);
-        line(x+125,y+57,x+125,y+410,border);
-        int startGroup=jelly?jellyGroup:0,limit=jelly?int(_countof(brushGroups)):jellyGroup;
+        line(x+125,y+57,x+125,y+h-68,border);
+        int startGroup=collectionStart[book],limit=collectionStart[book+1];
         for(int i=startGroup;i<limit;++i) {
             R r=rect(x+10,y+56+(i-startGroup)*45,105,42);hit(Cmd::BrushGroup,r,i);
             bool on=i==groupIndex;
             if(on || hot.same(Cmd::BrushGroup,i))fill(r,on?soft:hoverBG,7);
             text(brushGroups[i],rect(r.left+12,r.top,88,42),14,on?accent:ink,on?600:500);
-            if(i==tip()/groupSize && !on)dot(r.right-9,my(r),2.5f,highlight);
+            if(i==groupOf(tip()) && !on)dot(r.right-9,my(r),2.5f,highlight);
         }
         float col=x+136;
         row=y+55;
-        for(int i=groupIndex*groupSize;i<(groupIndex+1)*groupSize;i++) {
+        for(int i=firstTip(groupIndex);i<firstTip(groupIndex+1);i++) {
             R r=rect(col,row,w-146,58);hit(Cmd::Brush,r,i);
             bool on=i==tip();
             if(on || hot.same(Cmd::Brush,i))fill(r,on?soft:hoverBG,7);
@@ -420,32 +464,51 @@ void App::popup() {
                 0xff7d99,0xf79fc1,0xce9aff,0xffc29b,0x64e3f0,
                 0xffccec,0xff6e94,0x85ceff,0xf1acff,0x978cff,
                 0xffe99d,0xffad6c,0xf45287,0x7ddcf9,0xbe94ff};
-            static_assert(_countof(jellyColours)==brushCount-jellyStart);
+            static_assert(_countof(jellyColours)==pixelStart-jellyStart);
             U tint=on?accent:ink;
             if(i>=int(Brush::Gloss) && i<=int(Brush::Bokeh) && tool==Tool::Brush)
                 tint=swatches[i-int(Brush::Gloss)];
-            if(jelly && tool==Tool::Brush)tint=jellyColours[i-jellyStart];
+            if(book==1 && tool==Tool::Brush)tint=jellyColours[i-jellyStart];
+            if(pixels && tool==Tool::Brush) {
+                constexpr U colours[]={0x98e7df,0x87cceb,0xb6a3f6,0xffb783,0xffdd8e,0xd99ef2,0x75dacf,
+                                       0xade481,0x5cd9a1,0xff95b8,0xffdf8d};
+                tint=colours[i-pixelStart];
+            }
             sample(rect(col+120,row+6,175,46),i,tint);
             row+=59;
         }
-        text(L"Texture",rect(col+10,row,120,26),13,secondary,600);
-        constexpr const wchar_t* grains[]={L"None",L"Paper",L"Linen",L"Speckle"};
-        for(int i=0;i<4;++i) {
-            R r=rect(col+i*76.5f,row+27,76.5f,37);hit(Cmd::Texture,r,i);
-            bool on=int(texture())==i;
-            fill(inset(r,1),on?soft:hot.same(Cmd::Texture,i)?hoverBG:chrome,6);
-            text(grains[i],r,13,on?accent:secondary,600,Center);
+        if(pixels) {
+            text(pixelGrid && magnification()*dpi<7?L"Zoom in to see the pixel grid":
+                 L"Whole pixels · Fixed width · No smoothing",rect(col+10,y+300,292,32),13,secondary);
+        } else {
+            text(L"Texture",rect(col+10,row,120,26),13,secondary,600);
+            constexpr const wchar_t* grains[]={L"None",L"Paper",L"Linen",L"Speckle"};
+            for(int i=0;i<4;++i) {
+                R r=rect(col+i*76.5f,row+27,76.5f,37);hit(Cmd::Texture,r,i);
+                bool on=int(texture())==i;
+                fill(inset(r,1),on?soft:hot.same(Cmd::Texture,i)?hoverBG:chrome,6);
+                text(grains[i],r,13,on?accent:secondary,600,Center);
+            }
         }
-        line(x+16,y+424,x+w-16,y+424,border);
+        line(x+16,y+h-54,x+w-16,y+h-54,border);
         auto option=[&](Cmd id,float xx,const wchar_t* label,bool on) {
-            R r=rect(xx,y+429,209,42);hit(id,r);
+            R r=rect(xx,y+h-49,209,42);hit(id,r);
             if(hot.same(id))fill(r,hoverBG,8);
             text(label,rect(xx+10,r.top,146,42),14,ink,600);
             fill(rect(xx+161,r.top+10,38,22),on?highlight:0x505357,11);
             dot(xx+(on?188:172),my(r),8,white);
         };
-        option(Cmd::Pressure,x+10,L"Pen pressure",pressure);
-        option(Cmd::Smooth,x+232,L"Smooth strokes",smooth);break;}
+        if(pixels)option(Cmd::PixelGrid,x+10,L"Pixel grid",pixelGrid);
+        else option(Cmd::Pressure,x+10,L"Pen pressure",pressure);
+        R more=rect(x+232,y+h-49,209,42);
+        auto cmd=pixels?Cmd::New:Cmd::Settings;
+        hit(cmd,more);
+        if(hot.same(cmd))fill(more,hoverBG,7);
+        wstring label=pixels?L"New pixel canvas":tool==Tool::Smudge?L"Smudge settings":
+            L"Stabiliser   "+(stabilisation?to_wstring(stabilisation)+L"%":wstring(L"Off"));
+        text(label,rect(more.left+10,more.top,173,42),14,ink,600);
+        icon(Icon::Chevron,more.right-18,my(more),16,secondary);
+        break;}
     case Panel::Shapes:
         heading(L"Shapes");row=y+56;
         item(Cmd::Shape,Icon::Line,L"Line",L"",true,0);
@@ -468,6 +531,7 @@ void App::popup() {
             row+=44;
         }
         row+=5;toggle(Cmd::Grid,L"Square grid",grid);
+        toggle(Cmd::PixelGrid,L"Pixel grid  ·  P",pixelGrid);
         text(L"Guides stay out of exported images.",rect(x+20,row,w-35,30),13,secondary);
         break;}
     case Panel::BlendList:
@@ -552,7 +616,7 @@ void App::scene() {
     layout(); hits.clear();
     if(rotation)rt->SetTransform(Matrix3x2F::Rotation(rotation*180/pi,{mx(paper),my(paper)}));
     drawPicture();
-    if(grid || mirror)guides();
+    if(grid || pixelGrid || mirror)guides();
     if(area.open)selectionOutline();
     if(rotation)rt->SetTransform(Matrix3x2F::Identity());
     if(area.open)selectionBar();
@@ -573,7 +637,18 @@ void App::scene() {
     }
     if (!area.open && hoverCanvas && panel==Panel::None && !space && (mode==Idle || mode==Stroke || mode==Slider)
         && (usesTip() || reverse) && !testing) {
-        float r=(reverse?eraserSize:diameter())*.5f*magnification()*(mode==Stroke?raw.p:1);
+        float size=reverse?eraseSize():diameter();
+        if((reverse?eraseTip():tip())>=pixelStart) {
+            Point p=local(pointerX,pointerY);
+            float m=magnification();
+            int n=ir(size);
+            R cell=rect(paper.left+(std::floor(p.x)-n/2)*m,paper.top+(std::floor(p.y)-n/2)*m,n*m,n*m);
+            if(rotation)rt->SetTransform(Matrix3x2F::Rotation(rotation*180/pi,{mx(paper),my(paper)}));
+            edge(cell,white,0,2,.9f);edge(cell,chrome,0,1,.9f);
+            if(rotation)rt->SetTransform(Matrix3x2F::Identity());
+            return;
+        }
+        float r=size*.5f*magnification()*(mode==Stroke?raw.p:1);
         if (r>2) {
             ring(pointerX,pointerY,r,white,2,.84f);ring(pointerX,pointerY,r,chrome,1,.85f);
         }

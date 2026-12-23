@@ -106,7 +106,7 @@ void App::selectAction(Cmd id,int index) {
         case Cmd::Turn:area.pose.angle=std::remainder(area.pose.angle+pi*.5f,2*pi);break;
         case Cmd::Apply:case Cmd::RemoveArea:{
             if(area.inserting && id==Cmd::RemoveArea)return;
-            area.render(doc,id==Cmd::RemoveArea);
+            area.render(doc,id==Cmd::RemoveArea,false,pixelArt());
             if(id==Cmd::Apply && !area.visible) {toast(L"Move the artwork back onto the canvas");return;}
             auto before=doc.state;
             if(area.inserting) {doc.insertImage(std::move(area.preview));reveal();}
