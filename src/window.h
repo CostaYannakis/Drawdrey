@@ -57,10 +57,28 @@ LRESULT App::message(UINT msg,WPARAM w,LPARAM l) {
         catch (...) { EndPaint(hwnd,&ps); throw; }
         EndPaint(hwnd,&ps);return 0;}
     case WM_ERASEBKGND:return 1;
+    case WM_CTLCOLOREDIT:
+        if(ref.edit && HWND(l)==ref.edit) {
+            HDC dc=HDC(w);
+            SetTextColor(dc,RGB(240,241,243));SetBkColor(dc,RGB(26,27,30));
+            SetDCBrushColor(dc,RGB(26,27,30));return LRESULT(GetStockObject(DC_BRUSH));
+        }
+        break;
+    case WM_COMMAND:
+        if(ref.edit && HWND(l)==ref.edit && HIWORD(w)==EN_KILLFOCUS) {
+            wchar_t buffer[129]{};GetWindowTextW(ref.edit,buffer,_countof(buffer));
+            ref.term=buffer;ShowWindow(ref.edit,SW_HIDE);repaint();
+        }
+        return 0;
+    case WM_APP+1:
+        if(ref.open && ref.browsing && mode==Idle && !dialog)action({Cmd::RefSearch});
+        return 0;
     case WM_SETCURSOR:
         if(LOWORD(l)==HTCLIENT) {
             auto cursor=IDC_ARROW;
-            if(mode==Panning || mode==Moving || (area.ready() && hoverCanvas) || (hoverCanvas && (tool==Tool::Hand || space)))cursor=IDC_SIZEALL;
+            if(mode==SizeReference || hot.id==Cmd::RefResize)cursor=IDC_SIZEWE;
+            else if(hot.id==Cmd::RefEdit)cursor=IDC_IBEAM;
+            else if(mode==PanReference || hot.id==Cmd::RefPan || mode==Panning || mode==Moving || (area.ready() && hoverCanvas) || (hoverCanvas && (tool==Tool::Hand || space)))cursor=IDC_SIZEALL;
             else if(hoverCanvas || mode==Stroke || mode==Shaping || mode==Selecting)cursor=IDC_CROSS;
             else if(hot.id!=Cmd::None && hot.id!=Cmd::Block)cursor=IDC_HAND;
             SetCursor(LoadCursorW(nullptr,cursor));return TRUE;
@@ -79,7 +97,9 @@ LRESULT App::message(UINT msg,WPARAM w,LPARAM l) {
         auto p=client({GET_X_LPARAM(l),GET_Y_LPARAM(l)});
         int delta=GET_WHEEL_DELTA_WPARAM(w);
         if(panel==Panel::Layers && inside(layerCard,p.x,p.y)) { first+=delta>0?-1:1;layout();repaint(); }
-        else if(panel==Panel::None) view(zoom*std::pow(1.16f,delta/120.f),p.x,p.y);
+        else if(panel==Panel::None && inDock(p.x,p.y)) {
+            if(inside(ref.frame,p.x,p.y)) {ref.magnify(std::pow(1.16f,delta/120.f),p.x,p.y);repaint();}
+        } else if(panel==Panel::None) view(zoom*std::pow(1.16f,delta/120.f),p.x,p.y);
         return 0;}
     case WM_LBUTTONDOWN:case WM_MBUTTONDOWN:case WM_RBUTTONDOWN:
         if(!fromPointer() && pointer<0 && contacts.empty() && mode==Idle) {
@@ -154,8 +174,11 @@ LRESULT App::message(UINT msg,WPARAM w,LPARAM l) {
         return 0;}
     case WM_DROPFILES:{
         HDROP drop=reinterpret_cast<HDROP>(w);wchar_t file[32768]={};
+        POINT pos{};bool toRef=DragQueryPoint(drop,&pos) && inDock(pos.x/dpi,pos.y/dpi);
         DragQueryFileW(drop,0,file,_countof(file));DragFinish(drop);
-        if(*file && mode==Idle && !dialog && !area.open)open(file);
+        if(*file && mode==Idle && !dialog && !area.open) {
+            if(toRef)loadReference(file);else open(file);
+        }
         return 0;}
     case WM_CLOSE:
         if(dialog)return 0;
@@ -203,7 +226,7 @@ inline int run(App& app,HINSTANCE instance,int show,const wstring& file) {
     app.replace(Picture::blank(1,1));
     RECT desktop{};SystemParametersInfoW(SPI_GETWORKAREA,0,&desktop,0);
     int width=int((desktop.right-desktop.left)*.9f),height=int((desktop.bottom-desktop.top)*.9f);
-    auto handle=CreateWindowExW(0,wc.lpszClassName,L"Untitled  —  Drawdrey",WS_OVERLAPPEDWINDOW,
+    auto handle=CreateWindowExW(0,wc.lpszClassName,L"Untitled  —  Drawdrey",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,
         (desktop.right+desktop.left-width)/2,(desktop.bottom+desktop.top-height)/2,width,height,
         nullptr,nullptr,instance,&app);
     files::check(handle!=nullptr);
@@ -242,7 +265,15 @@ inline int run(App& app,HINSTANCE instance,int show,const wstring& file) {
     app.updater.due=GetTickCount64()+2500;
     SetTimer(handle,1,160,nullptr);
     MSG m{};
-    while(GetMessageW(&m,nullptr,0,0)>0) { TranslateMessage(&m); DispatchMessageW(&m); }
+    while(GetMessageW(&m,nullptr,0,0)>0) {
+        if(app.ref.edit && m.hwnd==app.ref.edit && m.message==WM_KEYDOWN &&
+           (m.wParam==VK_RETURN || m.wParam==VK_ESCAPE || m.wParam==VK_TAB)) {
+            SetFocus(handle);
+            if(m.wParam==VK_RETURN)SendMessageW(handle,WM_APP+1,0,0);
+            continue;
+        }
+        TranslateMessage(&m);DispatchMessageW(&m);
+    }
     app.recovery.wait();
     if(app.singleton)CloseHandle(app.singleton);
     if(installLock)CloseHandle(installLock);

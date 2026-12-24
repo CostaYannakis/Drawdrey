@@ -174,7 +174,7 @@ void App::hint() {
     }
     float w=label.size()*6.5f+24;
     R r=rect(clamp(mx(hot.box)-w/2,6.f,W-w-6),56,w,29);
-    if(hot.box.top>=toolbarHeight) r=rect(rightSide?W-w-60:60,pointerY-14,w,29);
+    if(hot.box.top>=toolbarHeight) r=rect(rightSide?W-dockWidth()-w-60:60,pointerY-14,w,29);
     fill(r,chrome,5,.97f);text(label,r,12,ink,500,Center);
 }
 
@@ -277,7 +277,7 @@ void App::popup() {
     bool largePng=panel==Panel::File && Picture::valid(doc.w*8,doc.h*8,1);
     auto item=[&](Cmd id,Icon glyph,const wstring& label,const wstring& hint=L"",bool enabled=true,
                   int index=0,bool danger=false) {
-        float step=panel==Panel::Layer?38.f:largePng?42.f:panel==Panel::File?46.f:49.f;
+        float step=panel==Panel::Layer?38.f:largePng?38.f:panel==Panel::File?42.f:49.f;
         R r=rect(x+10,row,w-20,step-1);
         if(enabled) {
             hit(id,r,index);
@@ -302,6 +302,7 @@ void App::popup() {
         item(Cmd::New,Icon::NewFile,L"New canvas",L"Ctrl N");
         item(Cmd::Open,Icon::Open,L"Open",L"Ctrl O");
         item(Cmd::Insert,Icon::Layers,L"Insert image",L"Ctrl Shift O");
+        item(Cmd::Reference,Icon::Photo,ref.open?L"Hide reference":L"Reference photo",L"R");
         item(Cmd::Save,Icon::Save,L"Save",L"Ctrl S");
         item(Cmd::SaveAs,Icon::Copy,L"Save as…",L"Ctrl Shift S");
         item(Cmd::Export,Icon::Export,L"Export PNG",L"Ctrl E");
@@ -600,7 +601,7 @@ void App::popup() {
         tip(210,L"Move and zoom",L"Drag to pan. Pinch to zoom, twist to rotate.");
         tip(242,L"Layers",L"Tap ••• for Alpha Lock and other options.");
         tip(274,L"Save",L"Save layers as .drawdrey or export a PNG.");
-        tip(306,L"Shortcuts",L"V select    D guides    B brush    Tab focus");
+        tip(306,L"Shortcuts",L"V select   D guides   R reference   Tab focus");
         line(x+24,y+337,x+w-24,y+337,border);
         row=y+340;
         toggle(Cmd::SwapSide,L"Side controls on the right",rightSide);
@@ -627,6 +628,7 @@ void App::scene() {
         fill(inset(back,4),chrome,6,hot.same(Cmd::Focus)?.95f:.55f);
         button(Cmd::Focus,back,Icon::Close,0,true,ink,16);
     }
+    drawReference();
     baseHits=hits.size();
     popup();hint();feedback();
     if (GetTickCount64()<noticeUntil) {

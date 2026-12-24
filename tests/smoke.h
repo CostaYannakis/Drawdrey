@@ -19,6 +19,7 @@ inline void require(bool passed,const char* label) {
 }
 #include "brushes.h"
 #include "pen-pixel.h"
+#include "reference-tests.h"
 inline void windowTest() {
     App live;live.init();
     live.replace(Picture::blank(1600,1200));
@@ -41,6 +42,13 @@ inline void windowTest() {
     require(live.modified() && live.mode==App::Idle,"native drawing input");
     live.doc.undo();live.drawWindow();
     require(!live.modified(),"native undo");
+    live.action({Cmd::Reference});live.drawWindow();
+    live.action({Cmd::RefEdit});
+    require(live.ref.edit && SendMessageW(live.ref.edit,EM_GETLIMITTEXT,0,0)==128,"native search input");
+    SetWindowTextW(live.ref.edit,L"Winter landscape");
+    SendMessageW(win,WM_COMMAND,MAKEWPARAM(101,EN_KILLFOCUS),LPARAM(live.ref.edit));
+    require(live.ref.term==L"Winter landscape" && !live.ref.search.busy(),"typing does not start a search");
+    live.action({Cmd::Reference});
     SetWindowPos(win,nullptr,0,0,940,640,SWP_NOACTIVATE|SWP_NOZORDER|SWP_NOMOVE);
     live.drawWindow();
     SendMessageW(win,WM_CLOSE,0,0);
@@ -500,6 +508,7 @@ void App::runTests(const wstring& out) {
     require(rejected,"older build rejected");
     brushTests(out);
     penPixelTests(out);
+    referenceTests(out);
     windowTest();
     auto log=out+L"\\results.txt";
     FILE* f=nullptr; _wfopen_s(&f,log.c_str(),L"w");

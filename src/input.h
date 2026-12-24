@@ -78,6 +78,9 @@ void App::action(Hit h) {
     panel=Panel::None;
     int i=h.value;
 
+    if(h.id>=Cmd::Reference) {
+        refAction(h.id,i);hot={};tooltip=false;hoverCanvas=false;repaint();return;
+    }
     if(area.open || h.id==Cmd::Select) {selectAction(h.id,i);return;}
     switch(h.id) {
     case Cmd::File:if(was!=Panel::File)panel=Panel::File;break;
@@ -268,6 +271,7 @@ void App::segment(Point p,Point q) {
     }
 }
 void App::pick(float x,float y) {
+    if(inDock(x,y))return;
     auto p=local(x,y);
     if(p.x<0||p.x>=doc.w||p.y<0||p.y>=doc.h)return;
     doc.composite();
@@ -276,6 +280,7 @@ void App::pick(float x,float y) {
 }
 void App::down(float x,float y,float pressureValue,bool eraser,int button,P tilt) {
     if (mode!=Idle || dialog) return;
+    if(ref.edit && GetFocus()==ref.edit)SetFocus(hwnd);
     pointerX=x;pointerY=y;
     noticeUntil=0;tooltip=false;
     drag=target(x,y);hot=drag;
@@ -286,6 +291,11 @@ void App::down(float x,float y,float pressureValue,bool eraser,int button,P tilt
             panel=Panel::None;hot={};repaint();
             if(!resume)return;
         }
+    }
+    if(drag.id==Cmd::RefPan || drag.id==Cmd::RefResize) {
+        start={x,y};originX=ref.dx;originY=ref.dy;
+        mode=drag.id==Cmd::RefPan?PanReference:SizeReference;
+        hoverCanvas=false;return;
     }
     if (drag.id!=Cmd::None) {
         if(drag.id==Cmd::SV || drag.id==Cmd::Hue) {
@@ -300,6 +310,7 @@ void App::down(float x,float y,float pressureValue,bool eraser,int button,P tilt
         repaint();return;
     }
     if(panel!=Panel::None) return;
+    if(inDock(x,y))return;
     start={x,y,1};
     if (space || button==2 || (!area.open && tool==Tool::Hand && !eraser && button!=3)) {
         mode=Panning;originX=panX;originY=panY;return;
@@ -330,6 +341,10 @@ void App::down(float x,float y,float pressureValue,bool eraser,int button,P tilt
     repaint();
 }
 void App::move(float x,float y,float p,P tilt) {
+    // Keep the last visible pen position when a zoomed drawing extends behind the panel.
+    if((mode==Stroke || mode==Shaping || mode==Snapped) && inDock(x,y)) {
+        stillSince=GetTickCount64();return;
+    }
     pointerX=x;pointerY=y;
     if(mode==Click && drag.id==Cmd::Color && y>=toolbarHeight) {
         mode=Dropping;panel=Panel::None;hot={};
@@ -345,7 +360,12 @@ void App::move(float x,float y,float p,P tilt) {
         return;
     }
     if(mode==Selecting || mode==Moving) {selectMove(local(x,y));return;}
-    if(mode==Panning) {
+    if(mode==PanReference) {
+        ref.dx=originX+x-start.x;ref.dy=originY+y-start.y;
+        ref.destination();
+    } else if(mode==SizeReference) {
+        ref.fraction=clamp((W-x+4)/W,278.f/W,.46f);toggleReference(true);
+    } else if(mode==Panning) {
         panX=originX+x-start.x;panY=originY+y-start.y;layout();
     } else if (mode==Slider) adjust(x,y);
     else if (mode==Picking) pick(x,y);
@@ -377,6 +397,7 @@ void App::up(float x,float y,bool cancel) {
     if(old==Click && !cancel && target(x,y).same(drag.id,drag.value)) { action(drag);return; }
     if((old==Dropping || old==Filling) && !cancel)drop(x,y);
     if(old==Stroke || old==Shaping || old==Snapped) {
+        if(inDock(x,y)){x=pointerX;y=pointerY;}
         auto before=doc.state;
         if(cancel)doc.previewReset();
         else if (old==Stroke) {
@@ -428,6 +449,7 @@ void App::key(WPARAM code) {
     }
     if(ctrl) {
         switch(code) {
+        case 'V':action({Cmd::RefPaste});break;
         case 'Z':action({shift?Cmd::Redo:Cmd::Undo});break;
         case 'Y':action({Cmd::Redo});break;
         case 'N':action({Cmd::New});break;
@@ -445,6 +467,7 @@ void App::key(WPARAM code) {
     case 'V':action({Cmd::Select});break;
     case 'D':action({Cmd::Guides});break;
     case 'P':action({Cmd::PixelGrid});break;
+    case 'R':action({Cmd::Reference});break;
     case 'B':setTool(Tool::Brush);break;
     case 'S':setTool(Tool::Smudge);break;
     case 'E':setTool(Tool::Erase);break;
@@ -461,6 +484,7 @@ void App::key(WPARAM code) {
 }
 void App::tick() {
     auto now=GetTickCount64();
+    if(ref.poll() && ref.open && ref.browsing)repaint();
     if (!tooltip && mode==Idle && panel==Panel::None && hot.id!=Cmd::None && hot.id!=Cmd::Block &&
         now-hoverSince>460 && !penDown && contacts.empty()) {tooltip=true;repaint();}
     if(noticeUntil && now>noticeUntil){noticeUntil=0;repaint();}

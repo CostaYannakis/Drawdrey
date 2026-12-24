@@ -30,7 +30,19 @@ Created by **CostaYannakis**.
 | :---: | :---: | :---: |
 | [![The sailboat and reflection selected with resize and rotation handles](docs/screenshots/selection.png)](docs/screenshots/selection.png) | [![Screen mode brightens a pair of citrus leaves](docs/screenshots/blending.png)](docs/screenshots/blending.png) | [![An eightfold floral pattern drawn with the radial guide](docs/screenshots/guides.png)](docs/screenshots/guides.png) |
 
-## New in 1.8 · Pixel art and steadier lines
+## New in 1.9 · Reference photos
+
+1. Tap the drawing name at the top left and choose **Reference photo**, or press **R**.
+2. Type a subject in **Search Wikipedia**. Press **Enter** or tap the magnifying glass, then tap a picture to pin it beside the canvas.
+3. Pinch or scroll over the photo to zoom. Drag the enlarged image to move it, or drag the panel’s left edge to change its width. Press **R** to hide the panel and **R** again to bring it back.
+
+[![A sunset painting in progress with a pixel art lighthouse pinned in the Reference panel](docs/screenshots/reference.png)](docs/screenshots/reference.png)
+
+**More pictures** · Choose **Google Images** to search in your browser. Copy an image, return to Drawdrey and choose **Paste image**. You can also press **Ctrl+V** outside the search field, choose **Open file** or drop a picture onto the panel. Choose **Change reference** to pick another picture. The bin clears the photo and search results.
+
+**Privacy** · The panel lasts until you close the window. References stay out of layers, saved projects and exports. Drawdrey sends the submitted search to English Wikipedia and loads up to six thumbnails from Wikimedia. Tap **Wikipedia** below a pinned result to open its source. Results have no age filter. The optional Google Images button sends your query to Google in your browser. Local files, pasted pictures and drawings stay on your device.
+
+## Pixel art and steadier lines
 
 Choose **New canvas → Pixel art** and pick **32**, **64**, **128**, **256** or **300** for a square canvas. Start at **64** for a sprite or **300** for a landscape. Drawings up to 300 pixels on both sides open with a one-pixel pen and eraser. Zoom in to see the pixel grid, then press **P** to hide it.
 
@@ -128,6 +140,8 @@ Tap the active Brush, Smudge or Eraser to open its library. There are 81 tips. E
 | New, open, save, save a copy, export PNG | Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S, Ctrl+E |
 | Brush size | [ and ] |
 | Toggle the pixel grid | P |
+| Show or hide the reference photo | R |
+| Paste a picture as a reference | Ctrl + V |
 | Pan | Space + drag or middle button |
 | Pick a colour | Right mouse button |
 | Fit page, focus, tips | 0, Tab, F1 |

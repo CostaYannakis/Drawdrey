@@ -11,6 +11,24 @@ opens the setup download. Run it once to add Drawdrey to Start.
 Draw with a pen or mouse. A new canvas fits your window. For a fixed
 size, tap the drawing name and choose New canvas.
 
+Reference photos
+----------------
+Tap the drawing name and choose Reference photo, or press R. Type a
+subject in Search Wikipedia and press Enter or tap the magnifying glass.
+Tap a picture to pin it beside the canvas. Wikipedia results have no age
+filter. Tap Wikipedia below a pinned picture to visit the source.
+
+Pinch or scroll over the picture to zoom, then drag it to see details.
+Drag the panel's left edge to resize it. Press R to hide or restore it.
+Change reference lets you pick a new picture. The bin clears the panel.
+Closing Drawdrey clears it too. Projects and exports only show your art.
+
+For more choices, enter a subject and tap Google Images. Copy an image
+in your browser, return to Drawdrey and choose Paste image. Ctrl+V works
+outside the search field. For an offline reference, choose Open file or
+drop a picture onto the panel. Searches send the words you submit to the
+selected service. Drawdrey keeps your artwork and local pictures private.
+
 Draw, blend and erase
 ---------------------
 The three tools next to Layers are Brush, Smudge and Eraser. Tap the

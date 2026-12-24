@@ -5,6 +5,7 @@
 #include "selection.h"
 #include "update.h"
 #include "installation.h"
+#include "reference.h"
 #include <windowsx.h>
 #include <shellapi.h>
 #include <dwmapi.h>
@@ -23,7 +24,9 @@ enum class Cmd {
     ZoomOut, ZoomIn, Fit, Actual, NewSize, Close, Stabilise, Mirror, Touch, Layers, Zoom, Settings,
     Collection, BrushGroup, Texture, Update, Recent, AlphaLock, SwapSide, Hold, SideSize, SideOpacity,
     Insert, Select, SelectKind, Reselect, Apply, Cancel, FlipX, FlipY, Turn, CopyArea, RemoveArea,
-    BlendList, BlendMode, Clip, Guides, Grid, PixelGrid, Response, About, Project, GetInstaller
+    BlendList, BlendMode, Clip, Guides, Grid, PixelGrid, Response, About, Project, GetInstaller,
+    Reference, RefEdit, RefSearch, RefWeb, RefFile, RefPaste, RefPin, RefBrowse, RefClear,
+    RefFit, RefZoom, RefPan, RefResize, RefSource
 };
 struct Hit {
     Cmd id=Cmd::None;
@@ -52,6 +55,7 @@ struct App : Graphics {
     std::array<ComPtr<ID2D1Bitmap>,maxLayers> thumbs;
     uint64_t thumbState=0;
     Document doc;
+    ReferencePane ref;
     Selection area;
     files::Recovery recovery;
     updates::Client updater;
@@ -102,7 +106,8 @@ struct App : Graphics {
     size_t baseHits=0;
     Hit hot,drag;
     float pointerX=-1,pointerY=-1;
-    enum Mode { Idle, Stroke, Shaping, Panning, Slider, Click, Picking, Dropping, Filling, Snapped, Selecting, Moving } mode=Idle;
+    enum Mode { Idle, Stroke, Shaping, Panning, Slider, Click, Picking, Dropping, Filling, Snapped, Selecting, Moving,
+                PanReference, SizeReference } mode=Idle;
     bool space=false,penNear=false,penDown=false,hoverCanvas=false;
     bool reverse=false;
     int pointer=-1,mouseButton=0,layerStart=0;
@@ -166,17 +171,18 @@ struct App : Graphics {
         if (tool==Tool::Erase || tool==Tool::Smudge || tool==Tool::Hand || tool==Tool::Pick) setTool(Tool::Brush);
     }
     void discardGraphics() {
+        ref.discard();
         attach(nullptr); window.Reset(); bitmap.Reset();checker.Reset();wheel.Reset();disc.Reset();
         for (auto& s:samples) s.Reset();
         for (auto& t:thumbs) t.Reset();
         thumbState=0;
     }
-    R viewport(bool full) const {
-        return full ? rect(0,0,W,H) : R{12,toolbarHeight+12,W-12,H-12};
-    }
+    float dockWidth() const {return ref.open && !focus?clamp(W*ref.fraction,278.f,W*.46f):0.f;}
+    bool inDock(float x,float y) const {return dockWidth()>0 && x>=W-dockWidth() && y>=toolbarHeight;}
+    R viewport(bool full) const {return full?rect(0,0,W,H):R{12,toolbarHeight+12,W-12-dockWidth(),H-12};}
     std::pair<int,int> pageSize(int i) const {
         if(i>0)return {dimensions[i][0],dimensions[i][1]};
-        R bounds=viewport(false);
+        R bounds={12,toolbarHeight+12,W-12,H-12};
         float ratio=2560.f/max(width(bounds),height(bounds));
         return {max(1,ir(width(bounds)*ratio)),max(1,ir(height(bounds)*ratio))};
     }
@@ -217,6 +223,7 @@ struct App : Graphics {
         return {doc.w*.5f+(c*dx+s*dy)/magnification(),doc.h*.5f+(c*dy-s*dx)/magnification(),p};
     }
     bool onPaper(float x,float y) const {
+        if(inDock(x,y))return false;
         auto q=local(x,y);
         return q.x>=0 && q.y>=0 && q.x<doc.w && q.y<doc.h;
     }
@@ -251,6 +258,12 @@ struct App : Graphics {
     }
     void pane(R r,float rad=9) { card(r,rad); hit(Cmd::Block,r); }
     void drawPicture();
+    void drawReference();
+    void editReference();
+    void positionEdit();
+    void refAction(Cmd id,int i);
+    void toggleReference(bool show);
+    void loadReference(wstring file=L"",bool paste=false);
     void header();
     void sidebar();
     void guides();
@@ -295,6 +308,7 @@ struct App : Graphics {
     void runTests(const wstring&);
 };
 #include "controls.h"
+#include "reference-panel.h"
 #include "transform.h"
 #include "studio.h"
 #include "gestures.h"

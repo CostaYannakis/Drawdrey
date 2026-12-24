@@ -200,16 +200,17 @@ inline void png(const wstring& path,int w,int h,const U* pixels,int factor=1) {
         GlobalUnlock(mem);
     });
 }
-enum Dialog { Open, Save, Export, Insert };
+enum Dialog { Open, Save, Export, Insert, Reference };
 inline wstring choose(HWND owner,Dialog mode,const wstring& initial) {
     wchar_t name[32768]={};
-    const bool pngFile=mode==Export,reading=mode==Open || mode==Insert;
-    auto ext=pngFile || mode==Insert?L"png":L"drawdrey";
+    const bool pngFile=mode==Export,image=mode==Insert || mode==Reference,reading=mode==Open || image;
+    auto ext=pngFile || image?L"png":L"drawdrey";
     if (!reading) wcsncpy_s(name,initial.c_str(),_TRUNCATE);
     OPENFILENAMEW of{sizeof(of)};
     of.hwndOwner=owner; of.lpstrFile=name; of.nMaxFile=_countof(name);
-    of.lpstrTitle=mode==Insert?L"Insert image as a layer":mode==Open?L"Open drawing":pngFile?L"Export picture":L"Save drawing with layers";
-    of.lpstrFilter=mode==Insert?L"Images\0*.png;*.jpg;*.jpeg;*.bmp\0":
+    of.lpstrTitle=mode==Reference?L"Open a reference photo":mode==Insert?L"Insert image as a layer":
+        mode==Open?L"Open drawing":pngFile?L"Export picture":L"Save drawing with layers";
+    of.lpstrFilter=image?L"Images\0*.png;*.jpg;*.jpeg;*.bmp\0":
         mode==Open?L"Drawings and pictures\0*.drawdrey;*.png;*.jpg;*.jpeg;*.bmp\0Drawdrey\0*.drawdrey\0Images\0*.png;*.jpg;*.jpeg;*.bmp\0":
         pngFile?L"PNG image\0*.png\0":L"Drawdrey project\0*.drawdrey\0";
     of.lpstrDefExt=ext;

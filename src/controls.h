@@ -1,7 +1,7 @@
 #pragma once
 void App::sidebar() {
     float h=clamp(H*.19f,104.f,154.f);
-    float x=rightSide?W-51:7,y=my(work)-h-66;
+    float x=rightSide?W-dockWidth()-51:7,y=my(work)-h-66;
     R rail=rect(x,y,44,h*2+132);
     shadow(rail,12,.42f);fill(rail,chrome,12,.95f);edge(rail,border,12);
     hit(Cmd::Block,rail);
@@ -74,7 +74,7 @@ void App::colourWheel() {
 void App::feedback() {
     if(mode==Slider && (drag.id==Cmd::SideSize || drag.id==Cmd::SideOpacity)) {
         float y=clamp(pointerY,toolbarHeight+72,H-70);
-        R r=rect(rightSide?W-185:63,y-62,122,124);
+        R r=rect(rightSide?W-dockWidth()-185:63,y-62,122,124);
         card(r,10);
         bool size=drag.id==Cmd::SideSize;
         float radius=size?clamp(diameter()*magnification()/2,1.f,31.f):25;

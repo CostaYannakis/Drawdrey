@@ -68,6 +68,8 @@ void App::touch(UINT msg,U id,float x,float y) {
             touchOrigins.clear();pointer=int(id);
             contacts[id]=touchOrigins[id]={x,y};
             down(x,y,1,false,control||touchDraw||area.open?1:2);
+        } else if(mode==PanReference && contacts.size()==1 && inside(ref.frame,x,y)) {
+            canTap=false;contacts[id]=touchOrigins[id]={x,y};
         } else if(mode==Panning || mode==Selecting || mode==Moving || mode==Stroke || mode==Shaping || mode==Filling || mode==Picking || mode==Snapped) {
             if(contacts.size()==1) { up(pointerX,pointerY,true);mode=Panning; }
             contacts[id]=touchOrigins[id]={x,y};
@@ -90,6 +92,7 @@ void App::touch(UINT msg,U id,float x,float y) {
         } else {
             auto pt=contacts.begin()->second;
             start={pt.x,pt.y,1};originX=panX;originY=panY;
+            if(mode==PanReference){originX=ref.dx;originY=ref.dy;}
         }
         return;
     }
@@ -97,6 +100,11 @@ void App::touch(UINT msg,U id,float x,float y) {
         auto other=(it==contacts.begin()?contacts.rbegin()->second:contacts.begin()->second);
         auto pt=it->second;
         float d0=std::hypot(pt.x-other.x,pt.y-other.y),d1=std::hypot(x-other.x,y-other.y);
+        if(mode==PanReference) {
+            if(d0>5 && d1>5)ref.magnify(d1/d0,(pt.x+other.x)*.5f,(pt.y+other.y)*.5f);
+            ref.dx+=(x-pt.x)*.5f;ref.dy+=(y-pt.y)*.5f;
+            ref.destination();it->second={x,y};repaint();return;
+        }
         if(d0>5 && d1>5) {
             // Ignore small changes in finger angle during a straight pinch.
             auto turn=[](float a){return a-clamp(a,-.075f,.075f);};
