@@ -19,8 +19,10 @@ void App::loadReference(wstring file,bool paste) {
     }
     try {
         auto image=paste?references::fromClipboard(hwnd):references::fromFile(file);
+        if(web)exitImageSearch();
         ref.pin(std::move(image));toggleReference(true);
     } catch(...) {
+        if(web){web->hint=L"Right-click a picture, choose Copy image, then paste";repaint();return;}
         toast(paste?L"Copy an image first, then choose Paste image":L"Could not open that reference photo");
     }
 }
@@ -70,24 +72,64 @@ void App::refAction(Cmd id,int i) {
     case Cmd::RefPaste:loadReference(L"",true);break;
     case Cmd::RefBrowse:ref.browsing=!ref.browsing;break;
     case Cmd::RefClear:ref.clear();break;
-    case Cmd::RefSearch:case Cmd::RefWeb:{
+    case Cmd::RefBack:exitImageSearch();break;
+    case Cmd::RefSearch:case Cmd::RefWeb:case Cmd::RefWiki:{
         auto a=ref.term.find_first_not_of(L" \r\n\t"),b=ref.term.find_last_not_of(L" \r\n\t");
         if(a==wstring::npos){editReference();toast(L"Type a subject to search for");break;}
         ref.term=ref.term.substr(a,b-a+1);
         if(id==Cmd::RefWeb) {
-            launch(L"https://www.google.com/search?tbm=isch&safe=active&q="+references::encode(ref.term));
+            if(web)exitImageSearch();
+            launch(references::googleImagesUrl(ref.term));
             toast(L"Copy an image in your browser, then paste it here");
-        } else ref.find();
+        } else if(id==Cmd::RefWiki)ref.find();
+        else {
+            ref.search.stop=true;ref.queued.clear();ref.lastTerm.clear();ref.results.clear();
+            web=std::make_shared<references::GoogleImages>();
+            web->resize({0,ir(58*dpi),ir(W*dpi),ir(H*dpi)});
+            web->start(hwnd,ref.term,hwnd?files::dataPath(L"ImageSearch"):L"");
+        }
         break;}
     case Cmd::RefPin:
         if(i>=0 && i<int(ref.results.size()))ref.pin(ref.results[i]);
         break;
     case Cmd::RefSource:
         if(ref.photo && ref.photo->page)launch(L"https://en.wikipedia.org/?curid="+to_wstring(ref.photo->page));
+        else if(ref.photo && ref.photo->google)launch(references::googleImagesUrl(ref.photo->title));
         break;
     case Cmd::RefFit:ref.resetView();break;
     case Cmd::RefZoom:ref.magnify(i>0?1.35f:1/1.35f,mx(ref.frame),my(ref.frame));break;
     default:break;
+    }
+}
+
+void App::exitImageSearch() {
+    web.reset();
+    if(hwnd)SetFocus(hwnd);
+    hot={};tooltip=false;hoverCanvas=false;repaint();
+}
+void App::drawImageSearch() {
+    R all=rect(0,0,W,H);
+    hit(Cmd::Block,all);fill(all,chrome);
+    web->resize({0,ir(58*dpi),ir(W*dpi),ir(H*dpi)});
+    auto actionButton=[&](Cmd id,R bounds,const wchar_t* label,bool primary=false) {
+        hit(id,bounds);
+        fill(bounds,primary?(hot.same(id)?accent:highlight):(hot.same(id)?border:hoverBG),6);
+        text(label,bounds,14,primary?chrome:ink,600,Center);
+    };
+    actionButton(Cmd::RefBack,rect(12,10,156,38),L"‹   Back to drawing");
+    text(L"Google Images",rect(188,0,136,58),16,ink,700);
+    text(web->failed?L"Search unavailable":web->hint,rect(326,0,W-627,58),14,secondary,500);
+    actionButton(Cmd::RefWeb,rect(W-292,10,154,38),L"Open in browser  ↗");
+    actionButton(Cmd::RefPaste,rect(W-130,10,118,38),L"Paste image",true);
+    if(!web->loaded || web->failed) {
+        icon(Icon::Search,W/2,H/2-56,40,highlight);
+        text(web->failed?L"Google Images couldn’t open here":L"Opening Google Images…",
+             rect(0,H/2-20,W,36),20,ink,600,Center);
+        if(web->failed) {
+            text(L"Open the search in your browser, copy a picture, then choose Paste image.",
+                 rect(0,H/2+24,W,30),15,secondary,500,Center);
+            actionButton(Cmd::RefWeb,rect(W/2-103,H/2+76,206,42),L"Open in browser  ↗",true);
+        }
     }
 }
 
@@ -107,7 +149,7 @@ void App::drawReference() {
         titleX+=34;
     }
     text(L"Reference",rect(titleX,57,right-titleX-75,40),18,ink,700);
-    if(ref.photo || !ref.lastTerm.empty())button(Cmd::RefClear,rect(right-68,59,36,36),Icon::Trash,0,true,secondary,18);
+    if(ref.photo || !ref.lastTerm.empty() || !ref.term.empty())button(Cmd::RefClear,rect(right-68,59,36,36),Icon::Trash,0,true,secondary,18);
     button(Cmd::Reference,rect(right-29,59,36,36),Icon::Close,0,true,secondary,18);
 
     auto command=[&](Cmd id,R r,const wchar_t* label,bool primary=false) {
@@ -131,9 +173,9 @@ void App::drawReference() {
         rt->PopAxisAlignedClip();
         text(image.title,rect(left,H-189,inner,28),15,ink,600);
         R source=rect(left,H-162,inner,28);
-        if(image.page) {
+        if(image.page || image.google) {
             hit(Cmd::RefSource,source);
-            text(L"Wikipedia  ↗",source,13,hot.same(Cmd::RefSource)?accent:highlight,600);
+            text(image.google?L"Google Images  ↗":L"Wikipedia  ↗",source,13,hot.same(Cmd::RefSource)?accent:highlight,600);
         } else text(L"Local image",source,13,secondary);
         line(left,H-125,right,H-125,border);
         float center=mx(ref.frame);
@@ -149,12 +191,12 @@ void App::drawReference() {
     bool editing=ref.edit && GetFocus()==ref.edit;
     edge(ref.field,editing?highlight:border,6);
     if(editing)positionEdit();
-    else text(ref.term.empty()?L"Search Wikipedia":ref.term,
+    else text(ref.term.empty()?L"Search Google Images":ref.term,
               rect(left+10,106,width(ref.field)-18,40),14,ref.term.empty()?faint:ink);
     R find=rect(right-44,106,44,40);
     fill(find,hot.same(Cmd::RefSearch)?accent:highlight,6);
     hit(Cmd::RefSearch,find);icon(Icon::Search,mx(find),my(find),21,chrome);
-    bool busy=ref.search.busy();
+    bool busy=ref.search.busy() && !ref.lastTerm.empty();
     R results=rect(left,183,inner,H-310);
     if(!ref.results.empty()) {
         text(busy?L"Loading images…":L"Wikipedia  ·  Tap an image to pin it",rect(left,150,inner,30),13,secondary);
@@ -176,15 +218,16 @@ void App::drawReference() {
     } else {
         float cy=my(results);
         icon(busy?Icon::Search:Icon::Photo,mx(results),cy-51,40,highlight);
-        const wchar_t* headline=busy?L"Searching Wikipedia…":ref.lastTerm.empty()?L"Find a reference":
+        const wchar_t* headline=busy?L"Searching Wikipedia…":ref.lastTerm.empty()?L"Google Images":
             ref.search.failed?L"Could not load images":L"No pictures found";
         text(headline,rect(left,cy-16,inner,30),16,ink,600,Center);
-        text(ref.lastTerm.empty()?L"Type a name or subject above.":L"Try another search or open a file.",
+        text(ref.lastTerm.empty()?L"Search above, then tap a picture":L"Try another search or open a file.",
             rect(left,cy+16,inner,22),14,secondary,500,Center);
-        text(L"Photos stay out of your drawing.",rect(left,cy+40,inner,22),14,secondary,500,Center);
+        text(ref.lastTerm.empty()?L"to pin it beside your drawing.":L"Photos stay out of your drawing.",rect(left,cy+40,inner,22),14,secondary,500,Center);
     }
     line(left,H-115,right,H-115,border);
-    command(Cmd::RefWeb,rect(left,H-104,inner,39),L"Google Images  ↗");
+    command(Cmd::RefWiki,rect(left,H-104,(inner-8)/2,39),L"Wikipedia");
+    command(Cmd::RefWeb,rect(left+(inner+8)/2,H-104,(inner-8)/2,39),L"Browser  ↗");
     command(Cmd::RefFile,rect(left,H-55,(inner-8)/2,39),L"Open file");
     command(Cmd::RefPaste,rect(left+(inner+8)/2,H-55,(inner-8)/2,39),L"Paste image");
 }

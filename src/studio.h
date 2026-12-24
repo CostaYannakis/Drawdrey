@@ -615,6 +615,7 @@ void App::popup() {
 
 void App::scene() {
     layout(); hits.clear();
+    if(web){drawImageSearch();baseHits=hits.size();return;}
     if(rotation)rt->SetTransform(Matrix3x2F::Rotation(rotation*180/pi,{mx(paper),my(paper)}));
     drawPicture();
     if(grid || pixelGrid || mirror)guides();

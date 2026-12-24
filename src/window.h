@@ -71,7 +71,7 @@ LRESULT App::message(UINT msg,WPARAM w,LPARAM l) {
         }
         return 0;
     case WM_APP+1:
-        if(ref.open && ref.browsing && mode==Idle && !dialog)action({Cmd::RefSearch});
+        if(!web && ref.open && ref.browsing && mode==Idle && !dialog)action({Cmd::RefSearch});
         return 0;
     case WM_SETCURSOR:
         if(LOWORD(l)==HTCLIENT) {
@@ -93,7 +93,7 @@ LRESULT App::message(UINT msg,WPARAM w,LPARAM l) {
         if(mode!=Idle)up(pointerX,pointerY,mode==Click || mode==Dropping || mode==Filling);
         return 0;
     case WM_MOUSEWHEEL:{
-        if (mode!=Idle || dialog)return 0;
+        if (mode!=Idle || dialog || web)return 0;
         auto p=client({GET_X_LPARAM(l),GET_Y_LPARAM(l)});
         int delta=GET_WHEEL_DELTA_WPARAM(w);
         if(panel==Panel::Layers && inside(layerCard,p.x,p.y)) { first+=delta>0?-1:1;layout();repaint(); }
@@ -176,7 +176,7 @@ LRESULT App::message(UINT msg,WPARAM w,LPARAM l) {
         HDROP drop=reinterpret_cast<HDROP>(w);wchar_t file[32768]={};
         POINT pos{};bool toRef=DragQueryPoint(drop,&pos) && inDock(pos.x/dpi,pos.y/dpi);
         DragQueryFileW(drop,0,file,_countof(file));DragFinish(drop);
-        if(*file && mode==Idle && !dialog && !area.open) {
+        if(*file && !web && mode==Idle && !dialog && !area.open) {
             if(toRef)loadReference(file);else open(file);
         }
         return 0;}
@@ -189,7 +189,7 @@ LRESULT App::message(UINT msg,WPARAM w,LPARAM l) {
     case WM_ENDSESSION:
         if(w && modified()){ recovery.wait(); recovery.start(doc); recovery.wait(); }
         return 0;
-    case WM_DESTROY:KillTimer(hwnd,1);PostQuitMessage(0);return 0;
+    case WM_DESTROY:web.reset();KillTimer(hwnd,1);PostQuitMessage(0);return 0;
     }
     return DefWindowProcW(hwnd,msg,w,l);
 }

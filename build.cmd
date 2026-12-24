@@ -1,7 +1,11 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-if not exist ".build\c\um\x64\User32.Lib" (
+set "WEBVIEW=%CD%\.build\webview2\1.0.3537.50"
+set "NEEDSDK="
+if not exist ".build\c\um\x64\User32.Lib" set NEEDSDK=1
+if not exist "%WEBVIEW%\WebView2LoaderStatic.lib" set NEEDSDK=1
+if defined NEEDSDK (
  powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0sdk.ps1"
  if errorlevel 1 exit /b 1
 )
@@ -12,8 +16,8 @@ set "VC=%VSPATH%\VC\Tools\MSVC\%VCT%"
 set "SDK=%CD%\.build\c"
 set "INC=%SDK%\Include\10.0.22621.0"
 set "PATH=%VC%\bin\Hostx64\x64;%SDK%\bin\10.0.22621.0\x64;%PATH%"
-set "INCLUDE=%VC%\include;%INC%\ucrt;%INC%\shared;%INC%\um;%INC%\winrt"
-set "LIB=%VC%\lib\x64;%SDK%\ucrt\x64;%SDK%\um\x64"
+set "INCLUDE=%VC%\include;%INC%\ucrt;%INC%\shared;%INC%\um;%INC%\winrt;%WEBVIEW%"
+set "LIB=%VC%\lib\x64;%SDK%\ucrt\x64;%SDK%\um\x64;%WEBVIEW%"
 if not defined DRAWDREY_BUILD set "DRAWDREY_BUILD=0"
 rc.exe /nologo /i src /d DRAWDREY_BUILD=%DRAWDREY_BUILD% /fo.build\drawdrey.res src\drawdrey.rc || exit /b 1
 set "PROGRAM=Drawdrey.exe"

@@ -30,17 +30,21 @@ Created by **CostaYannakis**.
 | :---: | :---: | :---: |
 | [![The sailboat and reflection selected with resize and rotation handles](docs/screenshots/selection.png)](docs/screenshots/selection.png) | [![Screen mode brightens a pair of citrus leaves](docs/screenshots/blending.png)](docs/screenshots/blending.png) | [![An eightfold floral pattern drawn with the radial guide](docs/screenshots/guides.png)](docs/screenshots/guides.png) |
 
-## New in 1.9 · Reference photos
+## New in 1.10 · Search Google Images for references
 
 1. Tap the drawing name at the top left and choose **Reference photo**, or press **R**.
-2. Type a subject in **Search Wikipedia**. Press **Enter** or tap the magnifying glass, then tap a picture to pin it beside the canvas.
-3. Pinch or scroll over the photo to zoom. Drag the enlarged image to move it, or drag the panel’s left edge to change its width. Press **R** to hide the panel and **R** again to bring it back.
+2. In **Search Google Images**, type a subject. Try adding details like a colour, pose or outfit. Press **Enter** or tap the magnifying glass.
+3. Scroll through Google Images inside Drawdrey. Tap a picture to return to the canvas with its preview pinned beside it. Choose **Back to drawing** or press **Esc** to leave without choosing a picture.
 
-[![A sunset painting in progress with a pixel art lighthouse pinned in the Reference panel](docs/screenshots/reference.png)](docs/screenshots/reference.png)
+| Search panel | Pinned reference |
+| :---: | :---: |
+| [![A Google Images search field in the Reference panel beside a sunset painting](docs/screenshots/reference-search.png)](docs/screenshots/reference-search.png) | [![A pixel art lighthouse pinned beside the painting](docs/screenshots/reference.png)](docs/screenshots/reference.png) |
 
-**More pictures** · Choose **Google Images** to search in your browser. Copy an image, return to Drawdrey and choose **Paste image**. You can also press **Ctrl+V** outside the search field, choose **Open file** or drop a picture onto the panel. Choose **Change reference** to pick another picture. The bin clears the photo and search results.
+Pinch or scroll over the picture to zoom. Drag an enlarged picture to move it, or drag the panel’s left edge to change its width. **R** hides or restores the panel. **Change reference** lets you choose a new picture. The bin clears the photo and query.
 
-**Privacy** · The panel lasts until you close the window. References stay out of layers, saved projects and exports. Drawdrey sends the submitted search to English Wikipedia and loads up to six thumbnails from Wikimedia. Tap **Wikipedia** below a pinned result to open its source. Results have no age filter. The optional Google Images button sends your query to Google in your browser. Local files, pasted pictures and drawings stay on your device.
+**Other options** · Choose **Wikipedia** to see article thumbnails. If Google Images cannot open inside Drawdrey, choose **Browser**, copy a picture in your browser, then return and choose **Paste image**. You can also press **Ctrl+V** outside the search field. For a higher-resolution copy or an offline reference, choose **Open file** or drop a picture onto the panel.
+
+**Privacy** · The default search opens Google Images in a private Microsoft Edge WebView2 session and requests SafeSearch. Results can vary and filtering is imperfect. The Wikipedia option sends the query to English Wikipedia and loads thumbnails from Wikimedia without an age filter. The Browser button opens the Google search in your regular browser. Drawdrey never uploads your artwork or local references. Pinned pictures stay out of layers, saved projects and exports. Closing the window clears the panel.
 
 ## Pixel art and steadier lines
 
@@ -161,9 +165,9 @@ Add `/TASKS=desktopicon` to the installer arguments to create a desktop shortcut
 
 ## Build and test
 
-Use the x64 MSVC C++ Build Tools from Visual Studio 2019 or newer. Run `build.cmd` from the project root. On the first build, `sdk.ps1` fetches two pinned Windows SDK NuGet packages into `.build`, verifies their SHA-256 hashes and extracts headers, libraries and tools locally. Use `build.cmd stage` to compile to `.build/Drawdrey.exe` while the main app is open. The executable statically links the C++ runtime. The optional icon generator needs Python 3.8 or newer. The ICO file is already supplied.
+Use the x64 MSVC C++ Build Tools from Visual Studio 2019 or newer. Run `build.cmd` from the project root. On the first build, `sdk.ps1` fetches two pinned Windows SDK NuGet packages and the Microsoft WebView2 SDK into `.build`, verifies their SHA-256 hashes and extracts headers, libraries and tools locally. Use `build.cmd stage` to compile to `.build/Drawdrey.exe` while the main app is open. The executable statically links the C++ runtime and the WebView2 loader. The WebView2 SDK licence and notices are embedded as resources. In-app Google Images uses the Microsoft Edge WebView2 Runtime when available. The optional icon generator needs Python 3.8 or newer. The ICO file is already supplied.
 
-Run `test.ps1` in PowerShell after building. The tests cover 280 Studio and Jelly brush and texture combinations, all 11 pixel brushes, exact PNG scaling and pen stabilisation. They simulate pressure, tilt and touch gestures, exercise a hidden native window, save and reload images and projects, and render interface previews. The tests write files in `tests/output`. They do not exercise a physical stylus or measure end-to-end input latency.
+Run `test.ps1` in PowerShell after building. The tests cover 280 Studio and Jelly brush and texture combinations, all 11 pixel brushes, exact PNG scaling, pen stabilisation, search controls and reference isolation. Search tests run offline. They simulate pressure, tilt and touch gestures, exercise a hidden native window, save and reload images and projects, and render interface previews. The tests write files in `tests/output`. They do not exercise a physical stylus or measure end-to-end input latency.
 
 Run `.\installer.ps1` after building to create `.build\Drawdrey-Setup.exe`. It downloads the pinned Tools.InnoSetup 7.1.1 NuGet archive, verifies its SHA-256 digest and runs the compiler locally. On a clean Windows account, run `.\tests\installer.ps1` to exercise silent install, version reporting, reinstall and uninstall in a temporary folder. This test creates and removes a real Start menu shortcut and Installed apps entry. It stops if either already exists. Pass `-Stage` to both scripts for a staged build.
 

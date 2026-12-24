@@ -284,6 +284,7 @@ void App::down(float x,float y,float pressureValue,bool eraser,int button,P tilt
     pointerX=x;pointerY=y;
     noticeUntil=0;tooltip=false;
     drag=target(x,y);hot=drag;
+    if(web && drag.id!=Cmd::RefBack && drag.id!=Cmd::RefWeb && drag.id!=Cmd::RefPaste)return;
     if (panel!=Panel::None && !inside(menu,x,y)) {
         bool modal=panel==Panel::New || panel==Panel::Help || panel==Panel::About;
         if(modal || y>=toolbarHeight || focus) {
@@ -429,6 +430,11 @@ void App::up(float x,float y,bool cancel) {
 
 void App::key(WPARAM code) {
     if(dialog)return;
+    if(web) {
+        if(code==VK_ESCAPE)exitImageSearch();
+        else if(code=='V' && GetKeyState(VK_CONTROL)<0 && mode==Idle)action({Cmd::RefPaste});
+        return;
+    }
     if(code==VK_ESCAPE) {
         if(mode!=Idle) up(pointerX,pointerY,true);
         else if(area.open)action({Cmd::Cancel});
@@ -484,6 +490,14 @@ void App::key(WPARAM code) {
 }
 void App::tick() {
     auto now=GetTickCount64();
+    if(web && mode==Idle && !dialog && (web->back || web->picked)) {
+        auto image=web->picked;
+        exitImageSearch();
+        if(image) {
+            ref.term=image->title;
+            ref.pin(std::move(image));toggleReference(true);
+        }
+    }
     if(ref.poll() && ref.open && ref.browsing)repaint();
     if (!tooltip && mode==Idle && panel==Panel::None && hot.id!=Cmd::None && hot.id!=Cmd::Block &&
         now-hoverSince>460 && !penDown && contacts.empty()) {tooltip=true;repaint();}

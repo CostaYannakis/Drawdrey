@@ -1,5 +1,10 @@
 #pragma once
 inline void referenceTests(const wstring& out) {
+    require(references::googleImagesUrl(L"blue dress & hat")==L"https://www.google.com/search?udm=2&safe=active&q=blue%20dress%20%26%20hat",
+            "Google Images uses the complete query with SafeSearch requested");
+    require(references::resultsPage(L"https://www.google.com/search?udm=2&q=landscape") &&
+           !references::resultsPage(L"https://www.google.com.example.org/search?q=landscape") &&
+           !references::resultsPage(L"http://www.google.com/search?q=landscape"),"restrict search messages to Google over HTTPS");
     require(references::encode(L"café / & #?")==L"caf%C3%A9%20%2F%20%26%20%23%3F","encode a search term");
     std::string xml=R"(<api><query><pages>
         <page pageid="1" title="Other" index="4"><thumbnail source="https://upload.wikimedia.org/wikipedia/b.jpg"/></page>
@@ -33,6 +38,23 @@ inline void referenceTests(const wstring& out) {
     files::png(path,120,90,pixels.data());
     auto image=references::fromFile(path);
     require(image->pixels==pixels,"reference loader preserves colours");
+    // No HWND in this test. Exercise the fallback without any network access.
+    a.ref.term=L"  blue dress  ";click(Cmd::RefSearch);render(L"reference-fallback");
+    require(a.web && a.web->term==L"blue dress" && a.web->failed && !a.ref.search.busy(),
+            "the primary search opens Google Images and never falls through to Wikipedia");
+    a.down(180,204,1);a.move(240,210,1);a.up(240,210);
+    require(a.doc.state==state && a.target(946,28).same(Cmd::RefPaste),"browser fallback blocks drawing and offers paste");
+    click(Cmd::RefBack);render();
+    require(!a.web && a.ref.open && a.ref.term==L"blue dress","cancel search and retain the query");
+    click(Cmd::RefSearch);render();
+    a.web->picked=references::fromFile(path);
+    a.web->picked->google=true;
+    a.tick();render();
+    require(!a.web && a.ref.photo && a.ref.photo->google && !a.ref.browsing &&
+            a.ref.photo->pixels==pixels && a.doc.state==state,"return to drawing with chosen Google reference");
+    click(Cmd::RefBrowse);render();click(Cmd::RefSearch);a.key(VK_ESCAPE);render();
+    require(!a.web && a.ref.photo && a.ref.photo->google,"cancelling a new search preserves the pinned reference");
+    click(Cmd::RefClear);render();
     a.ref.term=a.ref.lastTerm=L"Test pictures";
     a.ref.results.assign(references::maxResults,image);
     render(L"reference-results");

@@ -13,21 +13,25 @@ size, tap the drawing name and choose New canvas.
 
 Reference photos
 ----------------
-Tap the drawing name and choose Reference photo, or press R. Type a
-subject in Search Wikipedia and press Enter or tap the magnifying glass.
-Tap a picture to pin it beside the canvas. Wikipedia results have no age
-filter. Tap Wikipedia below a pinned picture to visit the source.
+Tap the drawing name and choose Reference photo, or press R. In the
+Search Google Images box, type a subject and details like an outfit or
+pose. Tap the magnifying glass or press Enter. Scroll through the images
+and tap one to pin its preview beside your drawing. Use Back to drawing
+or Esc to leave the search without choosing a picture.
 
 Pinch or scroll over the picture to zoom, then drag it to see details.
 Drag the panel's left edge to resize it. Press R to hide or restore it.
 Change reference lets you pick a new picture. The bin clears the panel.
 Closing Drawdrey clears it too. Projects and exports only show your art.
 
-For more choices, enter a subject and tap Google Images. Copy an image
-in your browser, return to Drawdrey and choose Paste image. Ctrl+V works
+If Google Images cannot open here, choose Browser. Copy a picture in
+your browser, return to Drawdrey and choose Paste image. Ctrl+V works
 outside the search field. For an offline reference, choose Open file or
-drop a picture onto the panel. Searches send the words you submit to the
-selected service. Drawdrey keeps your artwork and local pictures private.
+drop a picture onto the panel.
+
+Searches send your query to the service you select. Google Images opens
+in a private WebView2 session with SafeSearch requested. Filters can miss
+images. The optional Wikipedia search has no age filter.
 
 Draw, blend and erase
 ---------------------

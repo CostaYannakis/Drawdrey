@@ -5,7 +5,7 @@
 #include "selection.h"
 #include "update.h"
 #include "installation.h"
-#include "reference.h"
+#include "image-search.h"
 #include <windowsx.h>
 #include <shellapi.h>
 #include <dwmapi.h>
@@ -26,7 +26,7 @@ enum class Cmd {
     Insert, Select, SelectKind, Reselect, Apply, Cancel, FlipX, FlipY, Turn, CopyArea, RemoveArea,
     BlendList, BlendMode, Clip, Guides, Grid, PixelGrid, Response, About, Project, GetInstaller,
     Reference, RefEdit, RefSearch, RefWeb, RefFile, RefPaste, RefPin, RefBrowse, RefClear,
-    RefFit, RefZoom, RefPan, RefResize, RefSource
+    RefFit, RefZoom, RefPan, RefResize, RefSource, RefWiki, RefBack
 };
 struct Hit {
     Cmd id=Cmd::None;
@@ -56,6 +56,7 @@ struct App : Graphics {
     uint64_t thumbState=0;
     Document doc;
     ReferencePane ref;
+    std::shared_ptr<references::GoogleImages> web;
     Selection area;
     files::Recovery recovery;
     updates::Client updater;
@@ -259,6 +260,8 @@ struct App : Graphics {
     void pane(R r,float rad=9) { card(r,rad); hit(Cmd::Block,r); }
     void drawPicture();
     void drawReference();
+    void drawImageSearch();
+    void exitImageSearch();
     void editReference();
     void positionEdit();
     void refAction(Cmd id,int i);

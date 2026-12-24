@@ -20,6 +20,7 @@ struct Photo {
     vector<U> pixels;
     wstring title;
     DWORD page=0;
+    bool google=false;
     ComPtr<ID2D1Bitmap> bitmap;
 };
 using Image=std::shared_ptr<Photo>;
